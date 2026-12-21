@@ -34,7 +34,10 @@ jobs:
         run: |
           Copy-Item target\release\sho-app.exe installer\sho-app.exe -Force
           Copy-Item target\release\sho-serve.exe installer\sho-serve.exe -Force
-          & "C:\Program Files (x86)\NSIS\makensis.exe" installer\installer.nsi
+          New-Item -ItemType Directory -Force -Path out-installer | Out-Null
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /V3 installer\installer.nsi 2>&1 | Tee-Object -FilePath out-installer\build-log.txt
+          if ($LASTEXITCODE -ne 0) { "makensis exit $LASTEXITCODE" | Tee-Object -FilePath out-installer\build-log.txt -Append }
+          if (-not (Test-Path installer\Sho-Offline-Setup.exe)) { Get-Content out-installer\build-log.txt | Select-Object -Last 40; exit 1 }
           $f = Get-Item installer\Sho-Offline-Setup.exe
           $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
           New-Item -ItemType Directory -Force -Path out-installer | Out-Null
@@ -50,9 +53,11 @@ jobs:
           git push origin HEAD:sho-rust
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: installer
           path: |
             src/out-installer/Sho-Offline-Setup.exe
             src/out-installer/sho-app.exe
             src/out-installer/installer-info.txt
+            src/out-installer/build-log.txt
