@@ -50,9 +50,17 @@ jobs:
           echo "--- files that will ship ---"
           awk '{print $3}' online/assets-manifest.txt
 
+      - name: Put the official keystore in place
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > src/android/online/sho.keystore
+          ls -la src/android/online/sho.keystore
+          file src/android/online/sho.keystore || true
+
       - name: Build and sign the online APK
         env:
-          KS_PASS: proof-only-keystore-pass
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
         run: |
           cd src/android
           bash online/build.sh 2>&1 | tail -30
@@ -63,6 +71,8 @@ jobs:
           ls -la $APK
           $ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging $APK | head -3
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs $APK | head -6
+          echo "--- signing certificate must be 46:3C:C6:C8... ---"
+          $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs $APK | grep -i "SHA-256 digest" | head -2
           sha256sum $APK | tee apk-sha.txt
           mkdir -p ../../out-android && cp $APK ../../out-android/Sho-Android-online-proof.apk && cp apk-sha.txt ../../out-android/
 
