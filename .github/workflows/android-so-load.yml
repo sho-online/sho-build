@@ -61,13 +61,21 @@ jobs:
           chmod +x src/android/so-probe/build.sh
           bash src/android/so-probe/build.sh
 
+      - name: KVM
+        run: |
+          ls -l /dev/kvm || echo "no /dev/kvm on this runner"
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+          $ANDROID_HOME/emulator/emulator -accel-check || true
+
       - name: Load it on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 30
           arch: x86_64
           target: default
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel auto
+          emulator-boot-timeout: 900
           script: |
             set -e
             adb install -r src/android/so-probe/build/probe.apk
