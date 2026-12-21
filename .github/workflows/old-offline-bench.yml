@@ -26,12 +26,13 @@ jobs:
       - name: Cold start and RAM of the old build
         shell: pwsh
         run: |
-          $exe = Get-ChildItem old -Recurse -Filter *.exe | Where-Object { $_.Name -notmatch "unins" } | Sort-Object Length -Descending | Select-Object -First 1
+          $bat = Get-ChildItem old -Recurse -Filter "Sho.bat" | Select-Object -First 1
+          $exe = if ($bat) { $bat } else { Get-ChildItem old -Recurse -Filter *.exe | Where-Object { $_.Name -notmatch "unins|workerd" } | Sort-Object Length -Descending | Select-Object -First 1 }
           if (-not $exe) { "no_exe_after_extract" | Tee-Object -FilePath old-numbers.txt; exit 0 }
           "launching=$($exe.FullName) ($([math]::Round($exe.Length/1MB,1)) MB)" | Tee-Object -FilePath old-numbers.txt
           $before = Get-Process | Select-Object -ExpandProperty Id
           $sw = [Diagnostics.Stopwatch]::StartNew()
-          $p = Start-Process -FilePath $exe.FullName -PassThru
+          $p = if ($exe.Extension -eq ".bat") { Start-Process -FilePath "cmd.exe" -ArgumentList "/c", $exe.FullName -PassThru } else { Start-Process -FilePath $exe.FullName -PassThru }
           $t = ""
           while ($sw.ElapsedMilliseconds -lt 90000) {
             Start-Sleep -Milliseconds 150
