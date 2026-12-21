@@ -79,6 +79,8 @@ jobs:
           echo "--- assets vs the shipped 2.17 apk ---"
           curl -sSL -o /tmp/shipped.apk "https://github.com/sho-online/sho-downloads/releases/download/android-2.16/Sho-Android-online-2.17.apk"
           python3 "$GITHUB_WORKSPACE/android/compare_assets.py" "$APK" /tmp/shipped.apk
+          echo "--- dex: classes and methods vs the shipped 2.17 apk ---"
+          python3 "$GITHUB_WORKSPACE/android/compare_dex.py" "$APK" /tmp/shipped.apk
           echo "--- signing certificate must be 46:3C:C6:C8... ---"
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs $APK | grep -i "SHA-256 digest" | head -2
           sha256sum $APK | tee apk-sha.txt
