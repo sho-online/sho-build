@@ -1,0 +1,130 @@
+name: android-offline-core
+
+# The offline Android app with the Rust core inside it.
+#
+# Builds libsho_core_jni.so for the four ABIs from the shared sho-core, packs it
+# into the offline apk, signs with the official key, and then proves on an
+# emulator that the app loads the core: logcat must show ShoCore READY, HEALTH
+# and DATA worker (the switch is off on purpose until the fixtures are green).
+
+on:
+  workflow_dispatch:
+    inputs:
+      rust_branch:
+        description: sho-source branch holding sho-core
+        default: sho-rust-android
+      android_branch:
+        description: sho-source branch holding the Android tree
+        default: android-core-wire
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-offline-core.yml']
+
+concurrency:
+  group: android-offline-core
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch both trees
+        run: |
+          git clone --branch "${{ github.event.inputs.rust_branch || 'sho-rust-android' }}" --depth 1 \
+            https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git rust
+          git clone --branch "${{ github.event.inputs.android_branch || 'android-core-wire' }}" --depth 1 \
+            https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git and
+          git -C rust log --oneline -1
+          git -C and log --oneline -1
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+
+      - name: NDK and build tools
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.3.11579264" "build-tools;34.0.0" "platforms;android-34" >/dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+          mkdir -p /tmp/jdk /tmp/sdk/bt /tmp/sdk/plat/android-34-ext12
+          ln -sfn "$JAVA_HOME" /tmp/jdk/jdk-17.0.21.1+2
+          ln -sfn "$ANDROID_HOME/build-tools/34.0.0" /tmp/sdk/bt/android-14
+          ln -sfn "$ANDROID_HOME/platforms/android-34/android.jar" /tmp/sdk/plat/android-34-ext12/android.jar
+
+      - name: Build the .so for the four ABIs
+        run: |
+          set -e
+          TC="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cd rust
+          for t in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android; do
+            case "$t" in
+              aarch64-linux-android)   cc=aarch64-linux-android21-clang;     abi=arm64-v8a ;;
+              armv7-linux-androideabi) cc=armv7a-linux-androideabi21-clang;  abi=armeabi-v7a ;;
+              x86_64-linux-android)    cc=x86_64-linux-android21-clang;      abi=x86_64 ;;
+              i686-linux-android)      cc=i686-linux-android21-clang;        abi=x86 ;;
+            esac
+            export "CC_$(echo "$t" | tr '-' '_')=$TC/$cc" \
+                   "AR_$(echo "$t" | tr '-' '_')=$TC/llvm-ar" \
+                   "CARGO_TARGET_$(echo "$t" | tr 'a-z-' 'A-Z_')_LINKER=$TC/$cc"
+            cargo build --release -p sho-core-jni --target "$t"
+            mkdir -p "../and/android/offline/jniLibs/$abi"
+            cp "target/$t/release/libsho_core_jni.so" "../and/android/offline/jniLibs/$abi/"
+          done
+          ls -la ../and/android/offline/jniLibs/*
+
+      - name: Official keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > and/android/offline/sho.keystore
+          file and/android/offline/sho.keystore
+
+      - name: Build and sign the offline apk
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          cd and/android/offline
+          bash build.sh 2>&1 | tail -12
+          APK=build/Sho-Android-offline.apk
+          $ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging "$APK" | head -2
+          $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs "$APK" | grep -i "SHA-256 digest"
+          unzip -l "$APK" | grep -E "lib/.*\.so"
+          sha256sum "$APK" | tee /tmp/apk-sha.txt
+          mkdir -p "$GITHUB_WORKSPACE/out" && cp "$APK" "$GITHUB_WORKSPACE/out/Sho-Android-offline-core.apk"
+
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "no /dev/kvm on this runner"
+
+      - name: The app must load the core on a real Android image
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel auto
+          emulator-boot-timeout: 900
+          script: |
+            set -e
+            adb install -r out/Sho-Android-offline-core.apk
+            adb shell am start -W -n com.sho.accounts/com.sho.app.MainActivity
+            sleep 12
+            adb logcat -d -s ShoCore:I | tee core.log
+            grep -q "ShoCore.*READY" core.log
+            grep -q "ShoCore.*HEALTH" core.log
+            grep -q "ShoCore.*DATA worker" core.log
+            if grep -q "ShoCore.*FAILED\|library not loaded" core.log; then echo "CORE_IN_APK NO"; exit 1; fi
+            echo "CORE_IN_APK YES"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-offline-core
+          path: out/*.apk
