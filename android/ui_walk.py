@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Walk the app on a running emulator and keep a screenshot of every screen.
+
+    python3 ui_walk.py OUTDIR
+
+Prints the visible text of each screen so the walk can be judged without
+guessing, and writes one PNG per step. Taps are found by text, not coordinates,
+so a layout change shows up as "not found" instead of a wrong tap.
+"""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+OUT = sys.argv[1] if len(sys.argv) > 1 else "shots"
+
+
+def adb(*args, **kw):
+    return subprocess.run(["adb", *args], capture_output=True, text=True, **kw)
+
+
+def shot(name):
+    png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True)
+    path = f"{OUT}/{name}.png"
+    with open(path, "wb") as f:
+        f.write(png.stdout)
+    print(f"[shot] {path} ({len(png.stdout)} bytes)")
+    return path
+
+
+def dump():
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
+    xml = adb("shell", "cat", "/sdcard/ui.xml").stdout
+    try:
+        root = ET.fromstring(xml)
+    except Exception as e:
+        print("[dump] unreadable:", e)
+        return []
+    nodes = []
+    for n in root.iter("node"):
+        t = (n.get("text") or "").strip()
+        d = (n.get("content-desc") or "").strip()
+        cls = n.get("class") or ""
+        b = n.get("bounds") or ""
+        if (t or d) and b:
+            m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", b)
+            if m:
+                x1, y1, x2, y2 = map(int, m.groups())
+                nodes.append({"text": t or d, "cls": cls, "x": (x1 + x2) // 2, "y": (y1 + y2) // 2})
+    return nodes
+
+
+def show(label):
+    nodes = dump()
+    print(f"[screen] {label}: " + " | ".join(n["text"] for n in nodes)[:900])
+    return nodes
+
+
+def tap_text(label, exact=False):
+    for n in dump():
+        if (n["text"] == label) if exact else (label in n["text"]):
+            adb("shell", "input", "tap", str(n["x"]), str(n["y"]))
+            print(f"[tap] {label}")
+            time.sleep(1.2)
+            return True
+    print(f"[tap] NOT FOUND: {label}")
+    return False
+
+
+def tap_class(cls, index=0):
+    hits = [n for n in dump() if n["cls"].endswith(cls)]
+    if len(hits) <= index:
+        print(f"[tap] no {cls} #{index}")
+        return False
+    adb("shell", "input", "tap", str(hits[index]["x"]), str(hits[index]["y"]))
+    time.sleep(0.8)
+    return True
+
+
+def type_text(s):
+    adb("shell", "input", "text", s.replace(" ", "%s"))
+    time.sleep(0.5)
+
+
+def main():
+    adb("shell", "am", "force-stop", "com.sho.accounts")
+    adb("shell", "am", "start", "-W", "-n", "com.sho.accounts/com.sho.app.MainActivity")
+    time.sleep(10)
+    shot("01-start")
+    show("start")
+
+    # first run: name / phone / password, then the button
+    tap_class("EditText", 0)
+    type_text("اسلام")
+    tap_class("EditText", 1)
+    type_text("01000000001")
+    tap_class("EditText", 2)
+    type_text("sho12345")
+    shot("02-filled")
+    for label in ("إنشاء", "تسجيل", "ابدأ", "دخول", "حفظ"):
+        if tap_text(label):
+            break
+    time.sleep(6)
+    shot("03-after-setup")
+    show("after setup")
+
+    for i, label in enumerate(("المبيعات", "المخزن", "الديون", "التقارير", "الخزنة", "الإعدادات", "الرئيسية")):
+        if tap_text(label):
+            time.sleep(2)
+            shot(f"1{i}-{label}")
+            show(label)
+
+
+if __name__ == "__main__":
+    main()

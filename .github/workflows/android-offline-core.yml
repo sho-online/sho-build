@@ -146,9 +146,15 @@ jobs:
             grep -q "ShoCore.*DATA core" core.log
             if grep -q "ShoCore.*FAILED\|library not loaded" core.log; then echo "CORE_IN_APK NO"; exit 1; fi
             echo "CORE_IN_APK YES"
+            mkdir -p shots
+            python3 "$GITHUB_WORKSPACE/android/ui_walk.py" shots || true
+            adb logcat -d -s ShoCore:I chromium:E | tail -40
+            ls -la shots
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: android-offline-core
-          path: out/*.apk
+          path: |
+            out/*.apk
+            shots/*.png
