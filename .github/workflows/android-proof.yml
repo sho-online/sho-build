@@ -81,6 +81,13 @@ jobs:
           python3 "$GITHUB_WORKSPACE/android/compare_assets.py" "$APK" /tmp/shipped.apk
           echo "--- dex: classes and methods vs the shipped 2.17 apk ---"
           python3 "$GITHUB_WORKSPACE/android/compare_dex.py" "$APK" /tmp/shipped.apk
+          echo "--- version: must equal the shipped apk (a lower versionCode cannot install over it) ---"
+          BT=$ANDROID_HOME/build-tools/34.0.0
+          NEWV=$($BT/aapt2 dump badging $APK | head -1 | grep -o "versionCode='[0-9]*' versionName='[^']*'")
+          OLDV=$($BT/aapt2 dump badging /tmp/shipped.apk | head -1 | grep -o "versionCode='[0-9]*' versionName='[^']*'")
+          echo "new:     $NEWV"
+          echo "shipped: $OLDV"
+          if [ "$NEWV" = "$OLDV" ]; then echo "VERSION_PARITY YES"; else echo "VERSION_PARITY NO"; exit 1; fi
           echo "--- signing certificate must be 46:3C:C6:C8... ---"
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs $APK | grep -i "SHA-256 digest" | head -2
           sha256sum $APK | tee apk-sha.txt
