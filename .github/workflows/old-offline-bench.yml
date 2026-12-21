@@ -16,29 +16,25 @@ jobs:
           Invoke-WebRequest -Uri $u -OutFile "$PWD\old-offline-setup.exe"
           Get-Item "$PWD\old-offline-setup.exe" | ForEach-Object { "old_setup_bytes=$($_.Length)" }
 
-      - name: Install it silently
+      - name: Unpack it with 7z instead of installing
         shell: pwsh
         run: |
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          $p = Start-Process -FilePath "$PWD\old-offline-setup.exe" -ArgumentList "/S" -PassThru -Wait
-          $sw.Stop()
-          "old_install_ms=$($sw.ElapsedMilliseconds)"
-          $roots = @("$env:LOCALAPPDATA\Programs\Sho", "D:\Sho", "C:\Program Files\Sho", "C:\Program Files (x86)\Sho")
-          foreach ($r in $roots) { if (Test-Path $r) { "installed_at=$r"; Get-ChildItem $r -Filter *.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 8 | ForEach-Object { "  exe: $($_.FullName)" } } }
+          New-Item -ItemType Directory -Force -Path old | Out-Null
+          & "C:\Program Files\7-Zip\7z.exe" x "old-offline-setup.exe" "-oold" -y | Select-Object -Last 5
+          Get-ChildItem old -Recurse -Filter *.exe | Sort-Object Length -Descending | Select-Object -First 6 | ForEach-Object { "  exe: $($_.Name) $([math]::Round($_.Length/1MB,1)) MB  $($_.FullName)" }
 
       - name: Cold start and RAM of the old build
         shell: pwsh
         run: |
-          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs\Sho" -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch "unins" } | Select-Object -First 1
-          if (-not $exe) { $exe = Get-ChildItem "D:\Sho" -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 }
-          if (-not $exe) { "no_installed_exe" | Tee-Object -FilePath old-numbers.txt; exit 0 }
-          "launching=$($exe.FullName)" | Tee-Object -FilePath old-numbers.txt
+          $exe = Get-ChildItem old -Recurse -Filter *.exe | Where-Object { $_.Name -notmatch "unins" } | Sort-Object Length -Descending | Select-Object -First 1
+          if (-not $exe) { "no_exe_after_extract" | Tee-Object -FilePath old-numbers.txt; exit 0 }
+          "launching=$($exe.FullName) ($([math]::Round($exe.Length/1MB,1)) MB)" | Tee-Object -FilePath old-numbers.txt
           $before = Get-Process | Select-Object -ExpandProperty Id
           $sw = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process -FilePath $exe.FullName -PassThru
           $t = ""
-          while ($sw.ElapsedMilliseconds -lt 60000) {
-            Start-Sleep -Milliseconds 100
+          while ($sw.ElapsedMilliseconds -lt 90000) {
+            Start-Sleep -Milliseconds 150
             $hit = Get-Process | Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle } | Select-Object -First 1
             if ($hit) { $t = $hit.MainWindowTitle; break }
           }
@@ -49,7 +45,7 @@ jobs:
           $new = Get-Process | Where-Object { $before -notcontains $_.Id }
           $ram = ($new | Measure-Object WorkingSet64 -Sum).Sum / 1MB
           "old_ram_all_new_procs_mb=$([math]::Round($ram,1))" | Tee-Object -FilePath old-numbers.txt -Append
-          ($new | Group-Object ProcessName | ForEach-Object { "  $($_.Name): $([math]::Round((($_.Group | Measure-Object WorkingSet64 -Sum).Sum)/1MB,1)) MB" }) | Tee-Object -FilePath old-numbers.txt -Append
+          ($new | Group-Object ProcessName | Sort-Object { ($_.Group | Measure-Object WorkingSet64 -Sum).Sum } -Descending | Select-Object -First 8 | ForEach-Object { "  $($_.Name): $([math]::Round((($_.Group | Measure-Object WorkingSet64 -Sum).Sum)/1MB,1)) MB" }) | Tee-Object -FilePath old-numbers.txt -Append
 
       - uses: actions/upload-artifact@v4
         if: always()
