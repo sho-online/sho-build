@@ -121,5 +121,16 @@ jobs:
           git config user.email build@sho.local
           git config user.name "Sho build"
           git add -f out
-          git commit -m "windows results [skip ci]"
+          git commit -m "windows results [skip ci]" || echo "nothing to commit"
+          git fetch origin sho-rust
+          git rebase FETCH_HEAD || git rebase --abort || true
           git push origin HEAD:sho-rust
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-results
+          path: |
+            src/out/numbers-win.txt
+            src/shots/*.png
+            src/out/Sho-Offline-Setup.exe
