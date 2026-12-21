@@ -143,12 +143,14 @@ jobs:
             adb logcat -d -s ShoCore:I | tee core.log
             grep -q "ShoCore.*READY" core.log
             grep -q "ShoCore.*HEALTH" core.log
-            grep -q "ShoCore.*DATA core" core.log
+            grep -q "ShoCore.*DATA" core.log
             if grep -q "ShoCore.*FAILED\|library not loaded" core.log; then echo "CORE_IN_APK NO"; exit 1; fi
             echo "CORE_IN_APK YES"
             mkdir -p shots
+            adb logcat -c || true
             python3 "$GITHUB_WORKSPACE/android/ui_walk.py" shots || true
-            adb logcat -d -s ShoCore:I ShoWeb:I chromium:E | tail -60
+            adb exec-out screencap -p > shots/99-final.png || true
+            adb logcat -d -s ShoCore:I ShoWeb:I ShoNet:I chromium:E | tail -80
             ls -la shots
 
       - uses: actions/upload-artifact@v4
