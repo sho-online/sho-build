@@ -40,7 +40,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path shots | Out-Null
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
           function Shot($p) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -48,21 +48,36 @@ jobs:
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
           }
+          $root = [System.Windows.Automation.AutomationElement]::RootElement
+          function Click-Like($text) {
+            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+            $btns = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+            foreach ($b in $btns) {
+              if ($b.Current.Name -like "*$text*") {
+                try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return "clicked $($b.Current.Name)" } catch {}
+              }
+            }
+            return "not found: $text"
+          }
           $p = Start-Process -FilePath "installer\Sho-Offline-Setup.exe" -PassThru
-          Start-Sleep -Seconds 4
+          Start-Sleep -Seconds 5
           Shot "$PWD\shots\01-welcome.png"
-          [System.Windows.Forms.SendKeys]::SendWait("%n")
-          Start-Sleep -Seconds 2
+          Click-Like "التالي" | Out-Host
+          Start-Sleep -Seconds 3
           Shot "$PWD\shots\02-location.png"
-          [System.Windows.Forms.SendKeys]::SendWait("^a")
-          [System.Windows.Forms.SendKeys]::SendWait("C:\Sho")
+          $ec = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+          $edit = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $ec)
+          if ($edit) { $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("C:\Sho"); "path set" | Out-Host }
           Start-Sleep -Seconds 1
-          [System.Windows.Forms.SendKeys]::SendWait("%n")
-          Start-Sleep -Seconds 2
+          Click-Like "التالي" | Out-Host
+          Start-Sleep -Seconds 3
           Shot "$PWD\shots\03-warning.png"
-          [System.Windows.Forms.SendKeys]::SendWait("n")
+          Click-Like "لا" | Out-Host
           Start-Sleep -Seconds 1
-          Stop-Process -Name "Sho-Offline-Setup" -Force -ErrorAction SilentlyContinue
+          Click-Like "التالي" | Out-Host
+          Start-Sleep -Seconds 8
+          Shot "$PWD\shots\04-finish.png"
+          Get-Process -Name "Sho-Offline-Setup" -ErrorAction SilentlyContinue | Stop-Process -Force
 
       - name: Cold start and RAM
         working-directory: src
@@ -112,15 +127,15 @@ jobs:
         working-directory: src
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path out | Out-Null
-          Copy-Item target\release\sho-app.exe out\ -Force
-          Copy-Item target\release\sho-serve.exe out\ -Force
-          Copy-Item installer\Sho-Offline-Setup.exe out\ -Force
-          Copy-Item numbers-win.txt out\ -Force
-          if (Test-Path shots) { Copy-Item shots out\ -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path out-win | Out-Null
+          Copy-Item target\release\sho-app.exe out-win\ -Force
+          Copy-Item target\release\sho-serve.exe out-win\ -Force
+          Copy-Item installer\Sho-Offline-Setup.exe out-win\ -Force
+          Copy-Item numbers-win.txt out-win\ -Force
+          if (Test-Path shots) { Copy-Item shots out-win\ -Recurse -Force }
           git config user.email build@sho.local
           git config user.name "Sho build"
-          git add -f out
+          git add -f out-win
           git commit -m "windows results [skip ci]" || echo "nothing to commit"
           git fetch origin sho-rust
           git rebase FETCH_HEAD || git rebase --abort || true
@@ -131,6 +146,6 @@ jobs:
         with:
           name: windows-results
           path: |
-            src/out/numbers-win.txt
+            src/out-win/numbers-win.txt
             src/shots/*.png
-            src/out/Sho-Offline-Setup.exe
+            src/out-win/Sho-Offline-Setup.exe
