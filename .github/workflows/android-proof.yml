@@ -37,14 +37,18 @@ jobs:
           ln -sfn "$ANDROID_HOME/platforms/android-34/android.jar" /tmp/sdk/plat/android-34-ext12/android.jar
           ls -la /tmp/sdk/bt/android-14/aapt2 /tmp/sdk/plat/android-34-ext12/android.jar
 
-      - name: Build the patched shell and stage the assets
+      - name: Build the patched shell and stage exactly the manifest files
         run: |
           cd src/android
           bash apply-shell-patches.sh ../../web/dist/index.html online/assets/app/index.html online
-          for d in audio brand scan shoshu face; do
-            if [ -d "../../web/$d" ]; then cp -r "../../web/$d" online/assets/app/; fi
-          done
-          ls -la online/assets/app | head -20
+          mkdir -p online/assets/app/brand
+          cp ../../web/brand/sho-light.png online/assets/app/brand/
+          cp ../../web/index-dbg.html online/assets/app/ 2>/dev/null || true
+          echo "--- patched shell vs manifest ---"
+          md5sum online/assets/app/index.html
+          grep " index.html$" online/assets/manifest.txt || grep " index.html$" online/assets-manifest.txt
+          echo "--- files that will ship ---"
+          awk '{print $3}' online/assets-manifest.txt
 
       - name: Build and sign the online APK
         env:
@@ -54,6 +58,8 @@ jobs:
           bash online/build.sh 2>&1 | tail -30
           echo "--- results ---"
           APK=online/build/Sho-Android-offline.apk
+          mv $APK online/build/Sho-Android-online.apk || true
+          APK=online/build/Sho-Android-online.apk
           ls -la $APK
           $ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging $APK | head -3
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs $APK | head -6
