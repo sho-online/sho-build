@@ -1,0 +1,58 @@
+name: old-offline-bench
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['bench/**']
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    steps:
+      - name: Download the published old offline installer
+        shell: pwsh
+        run: |
+          $u = "https://github.com/sho-online/sho-downloads/releases/download/offline-31.46/Sho-Offline-Setup.exe"
+          Invoke-WebRequest -Uri $u -OutFile "$PWD\old-offline-setup.exe"
+          Get-Item "$PWD\old-offline-setup.exe" | ForEach-Object { "old_setup_bytes=$($_.Length)" }
+
+      - name: Install it silently
+        shell: pwsh
+        run: |
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath "$PWD\old-offline-setup.exe" -ArgumentList "/S" -PassThru -Wait
+          $sw.Stop()
+          "old_install_ms=$($sw.ElapsedMilliseconds)"
+          $roots = @("$env:LOCALAPPDATA\Programs\Sho", "D:\Sho", "C:\Program Files\Sho", "C:\Program Files (x86)\Sho")
+          foreach ($r in $roots) { if (Test-Path $r) { "installed_at=$r"; Get-ChildItem $r -Filter *.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 8 | ForEach-Object { "  exe: $($_.FullName)" } } }
+
+      - name: Cold start and RAM of the old build
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs\Sho" -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch "unins" } | Select-Object -First 1
+          if (-not $exe) { $exe = Get-ChildItem "D:\Sho" -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 }
+          if (-not $exe) { "no_installed_exe" | Tee-Object -FilePath old-numbers.txt; exit 0 }
+          "launching=$($exe.FullName)" | Tee-Object -FilePath old-numbers.txt
+          $before = Get-Process | Select-Object -ExpandProperty Id
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          $t = ""
+          while ($sw.ElapsedMilliseconds -lt 60000) {
+            Start-Sleep -Milliseconds 100
+            $hit = Get-Process | Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle } | Select-Object -First 1
+            if ($hit) { $t = $hit.MainWindowTitle; break }
+          }
+          $sw.Stop()
+          "old_cold_start_ms=$($sw.ElapsedMilliseconds)" | Tee-Object -FilePath old-numbers.txt -Append
+          "old_window_title=$t" | Tee-Object -FilePath old-numbers.txt -Append
+          Start-Sleep -Seconds 60
+          $new = Get-Process | Where-Object { $before -notcontains $_.Id }
+          $ram = ($new | Measure-Object WorkingSet64 -Sum).Sum / 1MB
+          "old_ram_all_new_procs_mb=$([math]::Round($ram,1))" | Tee-Object -FilePath old-numbers.txt -Append
+          ($new | Group-Object ProcessName | ForEach-Object { "  $($_.Name): $([math]::Round((($_.Group | Measure-Object WorkingSet64 -Sum).Sum)/1MB,1)) MB" }) | Tee-Object -FilePath old-numbers.txt -Append
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: old-offline-numbers
+          path: old-numbers.txt
