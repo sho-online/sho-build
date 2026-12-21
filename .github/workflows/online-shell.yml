@@ -79,6 +79,9 @@ jobs:
           "reg_ok=$($LASTEXITCODE -eq 0)" | Tee-Object -FilePath out\numbers.txt -Append
           $r | Out-String | Write-Host
           Get-ChildItem $dir | Select-Object Name, Length | Out-String | Write-Host
+          "--- setup log ---"
+          Get-Content "$env:TEMP\sho-setup-online.log" -ErrorAction SilentlyContinue | Write-Host
+          exit 0
 
       - name: Open it from the desktop shortcut and capture the window
         working-directory: src
@@ -110,6 +113,7 @@ jobs:
           $new = Get-Process | Where-Object { $before -notcontains $_.Id }
           ($new | Group-Object ProcessName | ForEach-Object { " $($_.Name): $([math]::Round((($_.Group | Measure-Object WorkingSet64 -Sum).Sum)/1MB,1)) MB" }) | Tee-Object -FilePath out\numbers.txt -Append
           $new | Stop-Process -Force -ErrorAction SilentlyContinue
+          exit 0
 
       - name: Uninstall and check it went
         working-directory: src
@@ -122,6 +126,7 @@ jobs:
           "after_uninstall_desktop_lnk=$(Test-Path "$env:USERPROFILE\Desktop\شو — أونلاين.lnk")" | Tee-Object -FilePath out\numbers.txt -Append
           reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShoOnline" 2>&1 | Out-Null
           "after_uninstall_reg_ok=$($LASTEXITCODE -eq 0)" | Tee-Object -FilePath out\numbers.txt -Append
+          Get-Content out\numbers.txt | Write-Host
 
       - uses: actions/upload-artifact@v4
         if: always()
