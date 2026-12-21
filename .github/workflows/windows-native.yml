@@ -40,8 +40,8 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path shots | Out-Null
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
-          Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class M{[DllImport("user32.dll")]public static extern bool SetCursorPos(int X,int Y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,uint dx,uint dy,uint d,int e);}'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type -TypeDefinition 'using System;using System.Text;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string n);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int m);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetClassName(IntPtr h,StringBuilder s,int m);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,string l);[DllImport("user32.dll")]public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,IntPtr l);public delegate bool EnumProc(IntPtr h,IntPtr l);[DllImport("user32.dll")]public static extern bool EnumChildWindows(IntPtr p,EnumProc cb,IntPtr l);}'
           function Shot($p) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -49,31 +49,43 @@ jobs:
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
           }
-          function ClickAt($x, $y) {
-            [void][M]::SetCursorPos($x, $y)
-            Start-Sleep -Milliseconds 250
-            [M]::mouse_event(0x0002, 0, 0, 0, 0)
-            [M]::mouse_event(0x0004, 0, 0, 0, 0)
-            Start-Sleep -Milliseconds 400
+          function Children($h) {
+            $out = New-Object System.Collections.ArrayList
+            $cb = [W+EnumProc]{ param($c, $l) ; [void]$out.Add($c); return $true }
+            [void][W]::EnumChildWindows($h, $cb, [IntPtr]::Zero)
+            return $out
+          }
+          function Txt($h) { $sb = New-Object System.Text.StringBuilder 512; [void][W]::GetWindowText($h, $sb, 512); return $sb.ToString() }
+          function Cls($h) { $sb = New-Object System.Text.StringBuilder 256; [void][W]::GetClassName($h, $sb, 256); return $sb.ToString() }
+          function ClickButton($parent, $like) {
+            foreach ($c in (Children $parent)) {
+              if ((Cls $c) -eq "Button") {
+                $t = Txt $c
+                if ($t -like "*$like*") { [void][W]::SendMessage($c, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); return "clicked '$t'" }
+              }
+            }
+            return "button not found: $like"
           }
           $p = Start-Process -FilePath "installer\Sho-Offline-Setup.exe" -PassThru
           Start-Sleep -Seconds 6
-          try { [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id) } catch {}
-          Start-Sleep -Milliseconds 600
+          $h = [W]::FindWindow($null, "تسطيب شو — نسخة الأوفلاين")
+          "main hwnd: $h" | Out-Host
+          foreach ($c in (Children $h)) { "  child: $(Cls $c) :: $(Txt $c)" | Out-Host }
           Shot "$PWD\shots\01-welcome.png"
-          ClickAt 317 529
+          ClickButton $h "التالي" | Out-Host
           Start-Sleep -Seconds 3
+          foreach ($c in (Children $h)) { "  p2: $(Cls $c) :: $(Txt $c)" | Out-Host }
           Shot "$PWD\shots\02-location.png"
-          [System.Windows.Forms.SendKeys]::SendWait("^a")
-          [System.Windows.Forms.SendKeys]::SendWait("C:\Sho")
-          Start-Sleep -Milliseconds 800
-          ClickAt 317 529
+          foreach ($c in (Children $h)) { if ((Cls $c) -eq "Edit") { [void][W]::SendMessage($c, 0x000C, [IntPtr]::Zero, "C:\Sho"); "path set" | Out-Host } }
+          Start-Sleep -Seconds 1
+          ClickButton $h "التالي" | Out-Host
           Start-Sleep -Seconds 3
           Shot "$PWD\shots\03-warning.png"
-          [System.Windows.Forms.SendKeys]::SendWait("n")
+          $mb = [W]::FindWindow("#32770", $null)
+          if ($mb -ne [IntPtr]::Zero) { ClickButton $mb "لا" | Out-Host }
           Start-Sleep -Seconds 2
-          ClickAt 317 529
-          Start-Sleep -Seconds 12
+          ClickButton $h "التالي" | Out-Host
+          Start-Sleep -Seconds 15
           Shot "$PWD\shots\04-finish.png"
           Get-Process -Name "Sho-Offline-Setup" -ErrorAction SilentlyContinue | Stop-Process -Force
 
@@ -98,6 +110,7 @@ jobs:
           Stop-Process -Id $p.Id -Force
 
       - name: Web edition cold start and RAM at the login screen
+        working-directory: src
         shell: pwsh
         run: |
           $chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
