@@ -7,6 +7,10 @@ name: android-core
 
 on:
   workflow_dispatch:
+    inputs:
+      branch:
+        description: sho-source branch to build
+        default: sho-rust-online
   push:
     branches: [main]
     paths: ['.github/workflows/android-core.yml']
@@ -23,7 +27,7 @@ jobs:
 
       - name: Fetch the Rust tree
         run: |
-          git clone --branch sho-rust-online --depth 1 \
+          git clone --branch "${{ github.event.inputs.branch || 'sho-rust-online' }}" --depth 1 \
             https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
           git -C src log --oneline -1
           ls src
