@@ -1,0 +1,93 @@
+name: import-tool
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Fetch the private source
+        shell: pwsh
+        run: |
+          git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build sho-import for Windows
+        working-directory: src
+        run: cargo build --release -p sho-core --bin sho-import
+
+      - name: Size of the exe
+        working-directory: src
+        run: |
+          Get-Item target\release\sho-import.exe | Select-Object Name,Length | Format-List
+
+      - name: Make an old-style data folder to migrate
+        working-directory: src
+        run: |
+          @'
+          import sqlite3, pathlib
+          schema = pathlib.Path("sho-core/legacy_schema.sql").read_text(encoding="utf-8")
+          d = pathlib.Path("old-data/v3/d1"); d.mkdir(parents=True, exist_ok=True)
+          (d/"metadata.sqlite").write_bytes(b"")
+          c = sqlite3.connect(d/"abcd1234.sqlite")
+          c.executescript(schema)
+          c.execute("INSERT INTO users(id,phone,pass_hash,salt,role,display_name,created_at) VALUES('u1','01099998888','h','s','owner','eslam',1000)")
+          c.execute("INSERT INTO settings(key,value) VALUES('currency','EGP'),('low_at','3'),('footer','')")
+          c.execute("INSERT INTO categories(id,name,created_at) VALUES('c1','mobile',1000),('c2','accessory',1000)")
+          prods=[('p1','screen A15','mobile',4,150000,185000),('p2','iphone 11 battery','mobile',6,80000,120000),
+                 ('p3','silicone case','accessory',20,6000,15000),('p4','bluetooth headset','accessory',5,30000,45000),
+                 ('p5','usb-c charger 25w','accessory',10,12000,25000)]
+          for p in prods:
+              c.execute("INSERT INTO products(id,name,category,barcode,qty,cost,price,created_at) VALUES(?,?,?,'',?,?,?,1000)", p)
+          lines=[('inv1','p1','screen A15',1,185000,150000),('inv1','p3','silicone case',2,15000,6000),
+                 ('inv2','p2','iphone 11 battery',1,120000,80000),('inv2','p5','usb-c charger 25w',1,25000,12000),
+                 ('inv3','p4','bluetooth headset',2,45000,30000),('inv3','p3','silicone case',1,15000,6000),
+                 ('inv3','p5','usb-c charger 25w',2,25000,12000)]
+          for i,(inv,pid,name,q,price,cost) in enumerate(lines):
+              c.execute("INSERT INTO sales(id,product_id,name,qty,price,cost,total,customer,method,ts,invoice_id,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                        ("s%d"%(i+1),pid,name,q,price,cost,q*price,"cash customer","cash",1700000000+i*60,inv,"u1"))
+          c.execute("INSERT INTO purchases(id,supplier,created_by,ts) VALUES('pu1','supplier one','u1',1700000000)")
+          c.execute("INSERT INTO purchase_lines(purchase_id,line_index,product_id,name,qty,cost,total) VALUES('pu1',0,'p1','screen A15',4,150000,600000)")
+          c.execute("INSERT INTO expenses(id,label,amount,ts) VALUES('e1','electricity',50000,1700000000)")
+          c.execute("INSERT INTO parties(id,kind,name,created_at) VALUES('pa1','customer','ahmed',1700000000)")
+          c.execute("INSERT INTO debts(id,customer,total,paid,ts) VALUES('d1','ahmed',50000,20000,1700000000)")
+          c.execute("INSERT INTO sale_refunds(id,sale_id,qty,amount,wallet,ts) VALUES('r1','s3',1,45000,'cash',1700000900)")
+          c.commit()
+          print("old db tables:", c.execute("SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchone()[0])
+          '@ | Set-Content -Encoding utf8 seed.py
+          python seed.py
+
+      - name: Run the importer on Windows
+        working-directory: src
+        run: |
+          New-Item -ItemType Directory -Force -Path out-import | Out-Null
+          .\target\release\sho-import.exe old-data --to out-import\sho.db 2>&1 | Tee-Object -FilePath out-import\import-report.txt
+          Write-Output "exit code: $LASTEXITCODE"
+          Get-Item out-import\sho.db | Select-Object Name,Length | Format-List
+
+      - name: Read the migrated rows back
+        working-directory: src
+        run: |
+          @'
+          import sqlite3
+          c = sqlite3.connect("out-import/sho.db")
+          print("products:", c.execute("SELECT count(*) FROM products").fetchone()[0])
+          print("sales:", c.execute("SELECT count(*) FROM sales").fetchone()[0])
+          print("invoices:", c.execute("SELECT count(DISTINCT invoice_id) FROM sales").fetchone()[0])
+          print("sales total piasters:", c.execute("SELECT sum(total) FROM sales").fetchone()[0])
+          print("names:", [r[0] for r in c.execute("SELECT name FROM products ORDER BY id")])
+          '@ | Set-Content -Encoding utf8 check.py
+          python check.py 2>&1 | Tee-Object -FilePath out-import\readback.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: import-tool
+          path: |
+            src/target/release/sho-import.exe
+            src/out-import/*.txt
+            src/out-import/sho.db
