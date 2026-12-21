@@ -125,7 +125,7 @@ jobs:
         run: |
           $dir = "$env:LOCALAPPDATA\Programs\Sho Online"
           Start-Process -FilePath "$dir\Uninstall.exe" -Wait
-          Start-Sleep -Seconds 8
+          Start-Sleep -Seconds 16
           "after_uninstall_dir_exists=$(Test-Path $dir)" | Tee-Object -FilePath out\numbers.txt -Append
           "after_uninstall_desktop_lnk=$(Test-Path "$env:USERPROFILE\Desktop\شو — أونلاين.lnk")" | Tee-Object -FilePath out\numbers.txt -Append
           reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShoOnline" 2>&1 | Out-Null
