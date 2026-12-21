@@ -1,0 +1,37 @@
+name: android-control
+on:
+  workflow_dispatch:
+
+jobs:
+  control:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: The shipped offline apk, untouched
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel auto
+          emulator-boot-timeout: 900
+          script: |
+            set -e
+            curl -sSL -o shipped.apk "https://github.com/sho-online/sho-downloads/releases/download/android-2.16/Sho-Android-offline-2.16.apk"
+            adb install -r shipped.apk
+            adb shell am start -W -n com.sho.accounts/com.sho.app.MainActivity
+            sleep 15
+            mkdir -p shots
+            adb exec-out screencap -p > shots/shipped-01.png
+            adb logcat -d -s ShoWeb:I chromium:E | tail -20 || true
+            ls -la shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: control
+          path: shots/*.png
