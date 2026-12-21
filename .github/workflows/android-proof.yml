@@ -1,0 +1,67 @@
+name: android-proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-proof.yml']
+
+concurrency:
+  group: android-proof
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the Android tree and the frozen web shell
+        run: |
+          git clone --branch android-source --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+          git clone --branch v31.46 --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git web
+          ls -la web/dist/index.html
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK pieces
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls $ANDROID_HOME/build-tools || true
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "build-tools;34.0.0" "platforms;android-34" >/dev/null 2>&1 || true
+          ls $ANDROID_HOME/build-tools
+          ls $ANDROID_HOME/platforms
+          mkdir -p /tmp/jdk /tmp/sdk/bt /tmp/sdk/plat/android-34-ext12
+          ln -sfn "$JAVA_HOME" /tmp/jdk/jdk-17.0.21.1+2
+          ln -sfn "$ANDROID_HOME/build-tools/34.0.0" /tmp/sdk/bt/android-14
+          ln -sfn "$ANDROID_HOME/platforms/android-34/android.jar" /tmp/sdk/plat/android-34-ext12/android.jar
+          ls -la /tmp/sdk/bt/android-14/aapt2 /tmp/sdk/plat/android-34-ext12/android.jar
+
+      - name: Build the patched shell and stage the assets
+        run: |
+          cd src/android
+          bash apply-shell-patches.sh ../../web/dist/index.html online/assets/app/index.html online
+          for d in audio brand scan shoshu face; do
+            if [ -d "../../web/$d" ]; then cp -r "../../web/$d" online/assets/app/; fi
+          done
+          ls -la online/assets/app | head -20
+
+      - name: Build and sign the online APK
+        env:
+          KS_PASS: proof-only-keystore-pass
+        run: |
+          cd src/android
+          bash online/build.sh 2>&1 | tail -30
+          echo "--- results ---"
+          APK=online/build/Sho-Android-offline.apk
+          ls -la $APK
+          $ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging $APK | head -3
+          $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs $APK | head -6
+          sha256sum $APK | tee apk-sha.txt
+          mkdir -p ../../out-android && cp $APK ../../out-android/Sho-Android-online-proof.apk && cp apk-sha.txt ../../out-android/
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-proof
+          path: out-android/*
