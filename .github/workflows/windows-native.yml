@@ -41,6 +41,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path shots | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic
+          Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class M{[DllImport("user32.dll")]public static extern bool SetCursorPos(int X,int Y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,uint dx,uint dy,uint d,int e);}'
           function Shot($p) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -48,28 +49,30 @@ jobs:
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
           }
-          function Focus($proc) {
-            try { [Microsoft.VisualBasic.Interaction]::AppActivate($proc.Id) } catch { "activate failed" | Out-Host }
-            Start-Sleep -Milliseconds 800
+          function ClickAt($x, $y) {
+            [void][M]::SetCursorPos($x, $y)
+            Start-Sleep -Milliseconds 250
+            [M]::mouse_event(0x0002, 0, 0, 0, 0)
+            [M]::mouse_event(0x0004, 0, 0, 0, 0)
+            Start-Sleep -Milliseconds 400
           }
           $p = Start-Process -FilePath "installer\Sho-Offline-Setup.exe" -PassThru
           Start-Sleep -Seconds 6
-          Focus $p
+          try { [Microsoft.VisualBasic.Interaction]::AppActivate($p.Id) } catch {}
+          Start-Sleep -Milliseconds 600
           Shot "$PWD\shots\01-welcome.png"
-          [System.Windows.Forms.SendKeys]::SendWait("%n")
+          ClickAt 317 529
           Start-Sleep -Seconds 3
           Shot "$PWD\shots\02-location.png"
-          Focus $p
           [System.Windows.Forms.SendKeys]::SendWait("^a")
           [System.Windows.Forms.SendKeys]::SendWait("C:\Sho")
           Start-Sleep -Milliseconds 800
-          [System.Windows.Forms.SendKeys]::SendWait("%n")
+          ClickAt 317 529
           Start-Sleep -Seconds 3
           Shot "$PWD\shots\03-warning.png"
           [System.Windows.Forms.SendKeys]::SendWait("n")
           Start-Sleep -Seconds 2
-          Focus $p
-          [System.Windows.Forms.SendKeys]::SendWait("%n")
+          ClickAt 317 529
           Start-Sleep -Seconds 12
           Shot "$PWD\shots\04-finish.png"
           Get-Process -Name "Sho-Offline-Setup" -ErrorAction SilentlyContinue | Stop-Process -Force
