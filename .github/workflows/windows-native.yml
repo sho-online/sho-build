@@ -41,7 +41,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path shots | Out-Null
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type -TypeDefinition 'using System;using System.Text;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string n);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int m);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetClassName(IntPtr h,StringBuilder s,int m);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,string l);[DllImport("user32.dll")]public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,IntPtr l);public delegate bool EnumProc(IntPtr h,IntPtr l);[DllImport("user32.dll")]public static extern bool EnumChildWindows(IntPtr p,EnumProc cb,IntPtr l);}'
+          Add-Type -TypeDefinition 'using System;using System.Text;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string n);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindowEx(IntPtr p,IntPtr a,string cls,string name);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int m);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,string l);[DllImport("user32.dll")]public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,IntPtr l);}'
           function Shot($p) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -49,42 +49,39 @@ jobs:
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
           }
-          function Children($h) {
-            $out = New-Object System.Collections.ArrayList
-            $cb = [W+EnumProc]{ param($c, $l) ; [void]$out.Add($c); return $true }
-            [void][W]::EnumChildWindows($h, $cb, [IntPtr]::Zero)
-            return $out
-          }
           function Txt($h) { $sb = New-Object System.Text.StringBuilder 512; [void][W]::GetWindowText($h, $sb, 512); return $sb.ToString() }
-          function Cls($h) { $sb = New-Object System.Text.StringBuilder 256; [void][W]::GetClassName($h, $sb, 256); return $sb.ToString() }
-          function ClickButton($parent, $like) {
-            foreach ($c in (Children $parent)) {
-              if ((Cls $c) -eq "Button") {
-                $t = Txt $c
-                if ($t -like "*$like*") { [void][W]::SendMessage($c, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); return "clicked '$t'" }
-              }
+          function ClickIn($parent, $like) {
+            $cur = [IntPtr]::Zero
+            while ($true) {
+              $cur = [W]::FindWindowEx($parent, $cur, "Button", $null)
+              if ($cur -eq [IntPtr]::Zero) { break }
+              $t = Txt $cur
+              if ($t -like "*$like*") { [void][W]::SendMessage($cur, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); return "clicked '$t'" }
             }
-            return "button not found: $like"
+            return "not found: $like"
+          }
+          function SetPath($parent, $value) {
+            $e = [W]::FindWindowEx($parent, [IntPtr]::Zero, "Edit", $null)
+            if ($e -ne [IntPtr]::Zero) { [void][W]::SendMessage($e, 0x000C, [IntPtr]::Zero, $value); return "path=$value" }
+            return "no edit box"
           }
           $p = Start-Process -FilePath "installer\Sho-Offline-Setup.exe" -PassThru
           Start-Sleep -Seconds 6
           $h = [W]::FindWindow($null, "تسطيب شو — نسخة الأوفلاين")
-          "main hwnd: $h" | Out-Host
-          foreach ($c in (Children $h)) { "  child: $(Cls $c) :: $(Txt $c)" | Out-Host }
+          "hwnd=$h" | Out-Host
           Shot "$PWD\shots\01-welcome.png"
-          ClickButton $h "التالي" | Out-Host
+          ClickIn $h "التالي" | Out-Host
           Start-Sleep -Seconds 3
-          foreach ($c in (Children $h)) { "  p2: $(Cls $c) :: $(Txt $c)" | Out-Host }
           Shot "$PWD\shots\02-location.png"
-          foreach ($c in (Children $h)) { if ((Cls $c) -eq "Edit") { [void][W]::SendMessage($c, 0x000C, [IntPtr]::Zero, "C:\Sho"); "path set" | Out-Host } }
+          SetPath $h "C:\Sho" | Out-Host
           Start-Sleep -Seconds 1
-          ClickButton $h "التالي" | Out-Host
+          ClickIn $h "التالي" | Out-Host
           Start-Sleep -Seconds 3
           Shot "$PWD\shots\03-warning.png"
           $mb = [W]::FindWindow("#32770", $null)
-          if ($mb -ne [IntPtr]::Zero) { ClickButton $mb "لا" | Out-Host }
+          if ($mb -ne [IntPtr]::Zero) { ClickIn $mb "لا" | Out-Host }
           Start-Sleep -Seconds 2
-          ClickButton $h "التالي" | Out-Host
+          ClickIn $h "التالي" | Out-Host
           Start-Sleep -Seconds 15
           Shot "$PWD\shots\04-finish.png"
           Get-Process -Name "Sho-Offline-Setup" -ErrorAction SilentlyContinue | Stop-Process -Force
