@@ -47,11 +47,13 @@ jobs:
 
       - name: NDK and build tools
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.3.11579264" "build-tools;34.0.0" "platforms;android-34" >/dev/null
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.3.11579264" "build-tools;34.0.0" "build-tools;33.0.2" "platforms;android-34" >/dev/null
           echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
           mkdir -p /tmp/jdk /tmp/sdk/bt /tmp/sdk/plat/android-34-ext12
           ln -sfn "$JAVA_HOME" /tmp/jdk/jdk-17.0.21.1+2
-          ln -sfn "$ANDROID_HOME/build-tools/34.0.0" /tmp/sdk/bt/android-14
+          # d8 8.2.2 (build-tools 34) crashes on this tree's MainActivity$Bridge with an
+          # internal NPE; 33.0.2 dexes the same classes fine. Same apksigner/aapt2 output.
+          ln -sfn "$ANDROID_HOME/build-tools/33.0.2" /tmp/sdk/bt/android-14
           ln -sfn "$ANDROID_HOME/platforms/android-34/android.jar" /tmp/sdk/plat/android-34-ext12/android.jar
 
       - name: Build the .so for the four ABIs
