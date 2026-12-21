@@ -40,7 +40,19 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path shots | Out-Null
-          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @"
+          using System;
+          using System.Text;
+          using System.Runtime.InteropServices;
+          public class Win {
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int m);
+          }
+"@
           function Shot($p) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
@@ -48,34 +60,37 @@ jobs:
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
           }
-          $root = [System.Windows.Automation.AutomationElement]::RootElement
-          function Click-Like($text) {
-            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-            $btns = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
-            foreach ($b in $btns) {
-              if ($b.Current.Name -like "*$text*") {
-                try { $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return "clicked $($b.Current.Name)" } catch {}
-              }
-            }
-            return "not found: $text"
+          function Focus($title) {
+            $h = [Win]::FindWindow($null, $title)
+            if ($h -eq [IntPtr]::Zero) { "no window: $title" | Out-Host; return $false }
+            [void][Win]::ShowWindow($h, 9)
+            [void][Win]::SetForegroundWindow($h)
+            Start-Sleep -Milliseconds 600
+            $sb = New-Object System.Text.StringBuilder 512
+            [void][Win]::GetWindowText([Win]::GetForegroundWindow(), $sb, 512)
+            "foreground now: $($sb.ToString())" | Out-Host
+            return $true
           }
+          $title = "تسطيب شو — نسخة الأوفلاين"
           $p = Start-Process -FilePath "installer\Sho-Offline-Setup.exe" -PassThru
           Start-Sleep -Seconds 5
+          [void](Focus $title)
           Shot "$PWD\shots\01-welcome.png"
-          Click-Like "التالي" | Out-Host
+          [System.Windows.Forms.SendKeys]::SendWait("%n")
           Start-Sleep -Seconds 3
           Shot "$PWD\shots\02-location.png"
-          $ec = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
-          $edit = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $ec)
-          if ($edit) { $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("C:\Sho"); "path set" | Out-Host }
-          Start-Sleep -Seconds 1
-          Click-Like "التالي" | Out-Host
+          [void](Focus $title)
+          [System.Windows.Forms.SendKeys]::SendWait("^a")
+          [System.Windows.Forms.SendKeys]::SendWait("C:\Sho")
+          Start-Sleep -Milliseconds 800
+          [System.Windows.Forms.SendKeys]::SendWait("%n")
           Start-Sleep -Seconds 3
           Shot "$PWD\shots\03-warning.png"
-          Click-Like "لا" | Out-Host
-          Start-Sleep -Seconds 1
-          Click-Like "التالي" | Out-Host
-          Start-Sleep -Seconds 8
+          [System.Windows.Forms.SendKeys]::SendWait("n")
+          Start-Sleep -Seconds 2
+          [void](Focus $title)
+          [System.Windows.Forms.SendKeys]::SendWait("%n")
+          Start-Sleep -Seconds 10
           Shot "$PWD\shots\04-finish.png"
           Get-Process -Name "Sho-Offline-Setup" -ErrorAction SilentlyContinue | Stop-Process -Force
 
