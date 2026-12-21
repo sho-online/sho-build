@@ -148,7 +148,7 @@ jobs:
             echo "CORE_IN_APK YES"
             mkdir -p shots
             python3 "$GITHUB_WORKSPACE/android/ui_walk.py" shots || true
-            adb logcat -d -s ShoCore:I chromium:E | tail -40
+            adb logcat -d -s ShoCore:I ShoWeb:I chromium:E | tail -60
             ls -la shots
 
       - uses: actions/upload-artifact@v4
