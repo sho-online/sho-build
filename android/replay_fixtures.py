@@ -68,6 +68,34 @@ def diff(a, b, path="", out=None):
     return out
 
 
+def deep_sub(obj, mapping):
+    """Replace any string that names a fixture-side id with the core-side one."""
+    if isinstance(obj, dict):
+        return {k: deep_sub(v, mapping) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [deep_sub(v, mapping) for v in obj]
+    if isinstance(obj, str) and obj in mapping:
+        return mapping[obj]
+    return obj
+
+
+def learn_ids(fixture_json, core_json, mapping):
+    """Map fixture ids/codes to the core's, by position, from a bootstrap answer."""
+    if not isinstance(fixture_json, dict) or not isinstance(core_json, dict):
+        return
+    fs = fixture_json.get("state") or {}
+    cs = core_json.get("state") or {}
+    for key in ("products", "sales", "invoices", "customers", "debts", "payments"):
+        fa, ca = fs.get(key) or [], cs.get(key) or []
+        if not isinstance(fa, list) or not isinstance(ca, list):
+            continue
+        for a, b in zip(fa, ca):
+            if isinstance(a, dict) and isinstance(b, dict):
+                for f in ("id", "code"):
+                    if a.get(f) and b.get(f):
+                        mapping[a[f]] = b[f]
+
+
 def newest_codes(base, session):
     status, js, _ = call(base + "/api/bootstrap", "GET", None, session)
     if status != 200 or not isinstance(js, dict):
@@ -90,6 +118,7 @@ def main():
 
     cases = json.load(open(args.fixtures, encoding="utf-8"))["cases"]
     session = ""
+    ids = {}
     product_map = {}
     sale_alias = {}
     rows = []
@@ -102,10 +131,11 @@ def main():
 
         # a fixture id we made up on an earlier run: use the one the core made
         m = re.match(r"^/api/sales/([^/]+)/returns$", path)
-        if m and m.group(1) in sale_alias:
-            path = path.replace(m.group(1), sale_alias[m.group(1)])
-        if isinstance(body, dict) and body.get("productId") in product_map:
-            body = dict(body, productId=product_map[body["productId"]])
+        if m and m.group(1) in ids:
+            path = path.replace(m.group(1), ids[m.group(1)])
+        if isinstance(body, (dict, list)):
+            body = deep_sub(body, ids)
+        path = deep_sub(path, ids)
 
         status, js, headers = call(args.base + path, c["method"], body, session)
 
@@ -122,6 +152,8 @@ def main():
             fix = (c.get("json") or {}).get("product") if isinstance(c.get("json"), dict) else None
             if isinstance(fix, dict) and fix.get("id"):
                 product_map[fix["id"]] = js["product"].get("id")
+        if isinstance(js, dict) and isinstance(c.get("json"), dict) and "state" in (c.get("json") or {}):
+            learn_ids(c.get("json"), js, ids)
         if c["name"] == "bootstrap-one-product" and isinstance(js, dict):
             try:
                 core_pid = js["state"]["products"][0]["id"]
