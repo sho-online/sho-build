@@ -1,0 +1,50 @@
+name: setup-ui
+on:
+  push:
+    branches: [main]
+    paths: ['ui/**']
+  workflow_dispatch:
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    steps:
+      - name: Fetch the private source
+        shell: pwsh
+        run: |
+          git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the setup wizard
+        working-directory: src
+        run: cargo build --release -p sho-setup
+
+      - name: Screenshot the first screen
+        working-directory: src
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($p) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          $exe = "target\release\sho-setup.exe"
+          $p1 = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 6
+          Shot "$PWD\shots\10-setup-default.png"
+          Stop-Process -Id $p1.Id -Force
+          Start-Sleep -Seconds 2
+          $p2 = Start-Process -FilePath $exe -ArgumentList "--demo-c" -PassThru
+          Start-Sleep -Seconds 6
+          Shot "$PWD\shots\11-setup-warning.png"
+          Stop-Process -Id $p2.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-ui
+          path: src/shots/*.png
