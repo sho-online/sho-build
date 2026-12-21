@@ -90,7 +90,18 @@ jobs:
           rm -rf /tmp/build/apk && mkdir -p /tmp/build
           cp -r and/android/offline /tmp/build/apk
           cd /tmp/build/apk
-          bash build.sh 2>&1 | tee /tmp/build.log | tail -40
+          set +e
+          bash build.sh > /tmp/build.log 2>&1
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "--- build failed, first lines ---"
+            head -60 /tmp/build.log
+            echo "--- around the crash ---"
+            grep -n -m3 -B3 -A12 "Cannot invoke\|error:" /tmp/build.log | head -60
+            exit $rc
+          fi
+          tail -12 /tmp/build.log
           APK=build/Sho-Android-offline.apk
           $ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging "$APK" | head -2
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs "$APK" | grep -i "SHA-256 digest"
