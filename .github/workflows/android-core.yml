@@ -50,16 +50,6 @@ jobs:
           cd src
           cargo test -p sho-core --release 2>&1 | tail -25
 
-      - name: Replay the worker fixtures against the core
-        run: |
-          cd src
-          cargo build --release -p sho-core --bin sho-serve
-          rm -rf /tmp/sho-fixtures
-          SHO_DATA_DIR=/tmp/sho-fixtures ./target/release/sho-serve --port 18080 > /tmp/serve.log 2>&1 &
-          for i in $(seq 1 40); do sleep 1; grep -q SHO_PORT /tmp/serve.log && break; done
-          cat /tmp/serve.log
-          python3 "$GITHUB_WORKSPACE/android/replay_fixtures.py" --base http://127.0.0.1:18080 --fixtures tests/fixtures/api.json
-
       - name: Build libsho_core_jni.so for the four ABIs
         run: |
           set -e
@@ -97,6 +87,16 @@ jobs:
             if [ "$n" -lt 4 ]; then echo "MISSING JNI SYMBOLS in $abi"; exit 1; fi
           done
           echo "SO_ABI_PARITY YES"
+
+      - name: Replay the worker fixtures against the core
+        run: |
+          cd src
+          cargo build --release -p sho-core --bin sho-serve
+          rm -rf /tmp/sho-fixtures
+          SHO_DATA_DIR=/tmp/sho-fixtures ./target/release/sho-serve --port 18080 > /tmp/serve.log 2>&1 &
+          for i in $(seq 1 40); do sleep 1; grep -q SHO_PORT /tmp/serve.log && break; done
+          cat /tmp/serve.log
+          python3 "$GITHUB_WORKSPACE/android/replay_fixtures.py" --base http://127.0.0.1:18080 --fixtures tests/fixtures/api.json
 
       - uses: actions/upload-artifact@v4
         if: always()
