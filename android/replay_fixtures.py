@@ -178,7 +178,7 @@ def main():
                 said = str(js)[:160]
             d = [f"status: worker={c['status']} core={status}  core said: {said}"]
         else:
-            d = diff(c.get("json"), js)
+            d = diff(deep_sub(c.get("json"), ids), js)
         total += len(d)
         if d:
             bad += 1
