@@ -1,0 +1,125 @@
+name: windows-native
+on:
+  push:
+    branches: [main]
+    paths: ['native/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Fetch the private source
+        shell: pwsh
+        run: |
+          git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the app natively
+        working-directory: src
+        run: cargo build --release -p sho-app; cargo build --release -p sho-core
+
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Build the installer
+        working-directory: src
+        shell: pwsh
+        run: |
+          Copy-Item target\release\sho-app.exe installer\sho-app.exe -Force
+          Copy-Item target\release\sho-serve.exe installer\sho-serve.exe -Force
+          & "C:\Program Files (x86)\NSIS\makensis.exe" installer\installer.nsi
+          Get-Item installer\Sho-Offline-Setup.exe | ForEach-Object { "setup_bytes=$($_.Length)" }
+
+      - name: Screenshot the installer
+        working-directory: src
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          function Shot($p) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          $p = Start-Process -FilePath "installer\Sho-Offline-Setup.exe" -PassThru
+          Start-Sleep -Seconds 4
+          Shot "$PWD\shots\01-welcome.png"
+          [System.Windows.Forms.SendKeys]::SendWait("%n")
+          Start-Sleep -Seconds 2
+          Shot "$PWD\shots\02-location.png"
+          [System.Windows.Forms.SendKeys]::SendWait("^a")
+          [System.Windows.Forms.SendKeys]::SendWait("C:\Sho")
+          Start-Sleep -Seconds 1
+          [System.Windows.Forms.SendKeys]::SendWait("%n")
+          Start-Sleep -Seconds 2
+          Shot "$PWD\shots\03-warning.png"
+          [System.Windows.Forms.SendKeys]::SendWait("n")
+          Start-Sleep -Seconds 1
+          Stop-Process -Name "Sho-Offline-Setup" -Force -ErrorAction SilentlyContinue
+
+      - name: Cold start and RAM
+        working-directory: src
+        shell: pwsh
+        run: |
+          $exe = "target\release\sho-app.exe"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath $exe -PassThru
+          $t = ""
+          while ($sw.ElapsedMilliseconds -lt 30000) {
+            Start-Sleep -Milliseconds 50
+            $p.Refresh()
+            if ($p.MainWindowTitle) { $t = $p.MainWindowTitle; break }
+          }
+          $sw.Stop()
+          Start-Sleep -Seconds 60
+          $p.Refresh()
+          $ram = [math]::Round($p.WorkingSet64 / 1MB, 1)
+          @("cold_start_ms=$($sw.ElapsedMilliseconds)","window_title=$t","ram_idle_mb=$ram") | Tee-Object -FilePath numbers-win.txt
+          Stop-Process -Id $p.Id -Force
+
+      - name: Invoice volume timings
+        working-directory: src
+        shell: pwsh
+        run: |
+          $env:SHO_DATA_DIR = "$PWD\bench"
+          $srv = Start-Process -FilePath "target\release\sho-serve.exe" -ArgumentList "--port","8751" -PassThru -RedirectStandardOutput "bench.log"
+          Start-Sleep -Seconds 2
+          function Fill($n, $from) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            for ($i = $from; $i -lt ($from + $n); $i++) {
+              $body = @{ customer = "عميل $i"; pay = "cash"; items = @(@{ productId = 1; qty = 1 }) } | ConvertTo-Json -Depth 5
+              Invoke-RestMethod -Uri "http://127.0.0.1:8751/api/invoices" -Method Post -Body $body -ContentType "application/json" | Out-Null
+            }
+            $sw.Stop()
+            return $sw.ElapsedMilliseconds
+          }
+          $t1000 = Fill 1000 0
+          $t10000 = Fill 9000 1000
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          Invoke-RestMethod -Uri "http://127.0.0.1:8751/api/state" | Out-Null
+          $stateMs = $sw.ElapsedMilliseconds
+          Stop-Process -Id $srv.Id -Force
+          @("insert_1000_ms=$t1000","insert_next_9000_ms=$t10000","state_with_10000_ms=$stateMs") | Tee-Object -FilePath numbers-win.txt -Append
+
+      - name: Publish results to the private branch
+        working-directory: src
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item target\release\sho-app.exe out\ -Force
+          Copy-Item target\release\sho-serve.exe out\ -Force
+          Copy-Item installer\Sho-Offline-Setup.exe out\ -Force
+          Copy-Item numbers-win.txt out\ -Force
+          if (Test-Path shots) { Copy-Item shots out\ -Recurse -Force }
+          git config user.email build@sho.local
+          git config user.name "Sho build"
+          git add -f out
+          git commit -m "windows results [skip ci]"
+          git push origin HEAD:sho-rust
