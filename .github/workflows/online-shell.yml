@@ -1,0 +1,67 @@
+name: online-shell
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/online-shell.yml']
+
+concurrency:
+  group: sho-online-shell
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Fetch the private source
+        shell: pwsh
+        run: |
+          git clone --branch sho-rust-online --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the online shell
+        working-directory: src
+        run: cargo build --release -p sho-app-online
+
+      - name: Launch it and capture the window
+        working-directory: src
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path shots | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($p) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          $exe = "target\release\sho-app-online.exe"
+          "exe_bytes=$((Get-Item $exe).Length)" | Tee-Object -FilePath shots\numbers.txt
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath $exe -PassThru
+          $t = ""
+          while ($sw.ElapsedMilliseconds -lt 90000) {
+            Start-Sleep -Milliseconds 100
+            $pr = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+            if ($pr -and $pr.MainWindowTitle) { $t = $pr.MainWindowTitle; break }
+          }
+          $sw.Stop()
+          "window_appeared_ms=$($sw.ElapsedMilliseconds)" | Tee-Object -FilePath shots\numbers.txt -Append
+          "window_title=$t" | Tee-Object -FilePath shots\numbers.txt -Append
+          Start-Sleep -Seconds 12
+          Shot "$PWD\shots\10-online-window.png"
+          Start-Sleep -Seconds 25
+          $pr = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
+          if ($pr) { "ram_mb=$([math]::Round($pr.WorkingSet64/1MB,1))" | Tee-Object -FilePath shots\numbers.txt -Append }
+          Shot "$PWD\shots\11-online-window-later.png"
+          Stop-Process -Id $p.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: online-shell
+          path: |
+            src/shots/*
+            src/target/release/sho-app-online.exe
