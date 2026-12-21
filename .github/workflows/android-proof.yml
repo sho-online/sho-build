@@ -76,19 +76,7 @@ jobs:
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs $APK | head -6
           echo "--- assets vs the shipped 2.17 apk ---"
           curl -sSL -o /tmp/shipped.apk "https://github.com/sho-online/sho-downloads/releases/download/android-2.16/Sho-Android-online-2.17.apk"
-          python3 - "$APK" /tmp/shipped.apk <<'PY2'
-import zipfile, hashlib, sys
-new, old = zipfile.ZipFile(sys.argv[1]), zipfile.ZipFile(sys.argv[2])
-def assets(z):
-    return {n: hashlib.md5(z.read(n)).hexdigest() for n in z.namelist() if n.startswith('assets/')}
-a, b = assets(new), assets(old)
-same = [n for n in sorted(set(a) & set(b)) if a[n] == b[n]]
-diff = [n for n in sorted(set(a) & set(b)) if a[n] != b[n]]
-only_new = sorted(set(a) - set(b)); only_old = sorted(set(b) - set(a))
-print(f"assets same={len(same)} diff={len(diff)} only_in_new={only_new} only_in_shipped={only_old}")
-for n in diff: print("DIFF", n, a[n], b[n])
-print("ASSET_PARITY", "YES" if not diff and not only_new and not only_old else "NO")
-PY2
+          python3 android/compare_assets.py "$APK" /tmp/shipped.apk
           echo "--- signing certificate must be 46:3C:C6:C8... ---"
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs $APK | grep -i "SHA-256 digest" | head -2
           sha256sum $APK | tee apk-sha.txt
