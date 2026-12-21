@@ -1,0 +1,58 @@
+name: installer
+on:
+  push:
+    branches: [main]
+    paths: ['make/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Fetch the private source
+        shell: pwsh
+        run: |
+          git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the app with the offline icon
+        working-directory: src
+        run: |
+          cargo build --release -p sho-app
+          cargo build --release -p sho-core
+
+      - name: Install NSIS
+        run: choco install nsis -y --no-progress
+
+      - name: Build the installer
+        working-directory: src
+        shell: pwsh
+        run: |
+          Copy-Item target\release\sho-app.exe installer\sho-app.exe -Force
+          Copy-Item target\release\sho-serve.exe installer\sho-serve.exe -Force
+          & "C:\Program Files (x86)\NSIS\makensis.exe" installer\installer.nsi
+          $f = Get-Item installer\Sho-Offline-Setup.exe
+          $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+          New-Item -ItemType Directory -Force -Path out-installer | Out-Null
+          Copy-Item $f.FullName out-installer\ -Force
+          Copy-Item target\release\sho-app.exe out-installer\ -Force
+          @("setup_bytes=$($f.Length)", "setup_sha256=$h", "app_bytes=$((Get-Item target\release\sho-app.exe).Length)") | Tee-Object -FilePath out-installer\installer-info.txt
+          git config user.email build@sho.local
+          git config user.name "Sho build"
+          git add -f out-installer
+          git commit -m "installer results [skip ci]" || echo "nothing"
+          git fetch origin sho-rust
+          git rebase FETCH_HEAD || git rebase --abort || true
+          git push origin HEAD:sho-rust
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: |
+            src/out-installer/Sho-Offline-Setup.exe
+            src/out-installer/sho-app.exe
+            src/out-installer/installer-info.txt
