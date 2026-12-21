@@ -79,6 +79,10 @@ jobs:
           "reg_ok=$($LASTEXITCODE -eq 0)" | Tee-Object -FilePath out\numbers.txt -Append
           $r | Out-String | Write-Host
           Get-ChildItem $dir | Select-Object Name, Length | Out-String | Write-Host
+          "--- desktop ---"
+          Get-ChildItem "$env:USERPROFILE\Desktop" | Select-Object Name | Out-String | Write-Host
+          "--- start menu ---"
+          Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | Select-Object FullName | Out-String | Write-Host
           "--- setup log ---"
           Get-Content "$env:TEMP\sho-setup-online.log" -ErrorAction SilentlyContinue | Write-Host
           exit 0
