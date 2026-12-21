@@ -20,11 +20,30 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Build the online shell
+      - name: Build the app shell
         working-directory: src
         run: cargo build --release -p sho-app-online
 
-      - name: Launch it and capture the window
+      - name: Build the uninstaller and fill the payload
+        working-directory: src
+        run: |
+          cargo build --release -p sho-setup-online --bin sho-uninstall-online
+          Copy-Item target\release\sho-app-online.exe sho-setup-online\payload\ -Force
+          Copy-Item target\release\sho-uninstall-online.exe sho-setup-online\payload\ -Force
+          Copy-Item sho-setup-online\icons\icon.ico sho-setup-online\payload\ -Force
+          Get-ChildItem sho-setup-online\payload | Select-Object Name, Length
+
+      - name: Build the setup exe
+        working-directory: src
+        run: |
+          cargo build --release -p sho-setup-online --bin sho-setup-online
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item target\release\sho-setup-online.exe out\Sho-Online-Setup.exe -Force
+          $f = Get-Item out\Sho-Online-Setup.exe
+          $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+          @("setup_bytes=$($f.Length)", "setup_sha256=$h", "app_bytes=$((Get-Item target\release\sho-app-online.exe).Length)") | Tee-Object -FilePath out\numbers.txt
+
+      - name: Screenshot the setup screen
         working-directory: src
         shell: pwsh
         run: |
@@ -37,26 +56,72 @@ jobs:
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
           }
-          $exe = "target\release\sho-app-online.exe"
-          "exe_bytes=$((Get-Item $exe).Length)" | Tee-Object -FilePath shots\numbers.txt
+          $p = Start-Process -FilePath "out\Sho-Online-Setup.exe" -PassThru
+          Start-Sleep -Seconds 7
+          Shot "$PWD\shots\10-setup.png"
+          Stop-Process -Id $p.Id -Force
+
+      - name: Silent install and check it landed
+        working-directory: src
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Sho Online"
           $sw = [Diagnostics.Stopwatch]::StartNew()
-          $p = Start-Process -FilePath $exe -PassThru
+          $p = Start-Process -FilePath "out\Sho-Online-Setup.exe" -ArgumentList "--silent `"$dir`"" -PassThru -Wait
+          $sw.Stop()
+          "install_exit=$($p.ExitCode)" | Tee-Object -FilePath out\numbers.txt -Append
+          "install_ms=$($sw.ElapsedMilliseconds)" | Tee-Object -FilePath out\numbers.txt -Append
+          "app_exe_exists=$(Test-Path "$dir\sho-app-online.exe")" | Tee-Object -FilePath out\numbers.txt -Append
+          "uninstall_exe_exists=$(Test-Path "$dir\Uninstall.exe")" | Tee-Object -FilePath out\numbers.txt -Append
+          "desktop_lnk=$(Test-Path "$env:USERPROFILE\Desktop\شو — أونلاين.lnk")" | Tee-Object -FilePath out\numbers.txt -Append
+          "start_lnk=$(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SHO\شو — أونلاين.lnk")" | Tee-Object -FilePath out\numbers.txt -Append
+          $r = reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShoOnline" 2>&1
+          "reg_ok=$($LASTEXITCODE -eq 0)" | Tee-Object -FilePath out\numbers.txt -Append
+          $r | Out-String | Write-Host
+          Get-ChildItem $dir | Select-Object Name, Length | Out-String | Write-Host
+
+      - name: Open it from the desktop shortcut and capture the window
+        working-directory: src
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($p) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          $lnk = "$env:USERPROFILE\Desktop\شو — أونلاين.lnk"
+          $before = Get-Process | Select-Object -ExpandProperty Id
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          Start-Process -FilePath $lnk
           $t = ""
           while ($sw.ElapsedMilliseconds -lt 90000) {
             Start-Sleep -Milliseconds 100
-            $pr = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
-            if ($pr -and $pr.MainWindowTitle) { $t = $pr.MainWindowTitle; break }
+            $hit = Get-Process | Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle } | Select-Object -First 1
+            if ($hit) { $t = $hit.MainWindowTitle; break }
           }
           $sw.Stop()
-          "window_appeared_ms=$($sw.ElapsedMilliseconds)" | Tee-Object -FilePath shots\numbers.txt -Append
-          "window_title=$t" | Tee-Object -FilePath shots\numbers.txt -Append
+          "shortcut_window_ms=$($sw.ElapsedMilliseconds)" | Tee-Object -FilePath out\numbers.txt -Append
+          "shortcut_window_title=$t" | Tee-Object -FilePath out\numbers.txt -Append
           Start-Sleep -Seconds 12
-          Shot "$PWD\shots\10-online-window.png"
-          Start-Sleep -Seconds 25
-          $pr = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
-          if ($pr) { "ram_mb=$([math]::Round($pr.WorkingSet64/1MB,1))" | Tee-Object -FilePath shots\numbers.txt -Append }
-          Shot "$PWD\shots\11-online-window-later.png"
-          Stop-Process -Id $p.Id -Force
+          Shot "$PWD\shots\11-app-from-shortcut.png"
+          $new = Get-Process | Where-Object { $before -notcontains $_.Id }
+          ($new | Group-Object ProcessName | ForEach-Object { " $($_.Name): $([math]::Round((($_.Group | Measure-Object WorkingSet64 -Sum).Sum)/1MB,1)) MB" }) | Tee-Object -FilePath out\numbers.txt -Append
+          $new | Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: Uninstall and check it went
+        working-directory: src
+        shell: pwsh
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Sho Online"
+          Start-Process -FilePath "$dir\Uninstall.exe" -Wait
+          Start-Sleep -Seconds 4
+          "after_uninstall_dir_exists=$(Test-Path $dir)" | Tee-Object -FilePath out\numbers.txt -Append
+          "after_uninstall_desktop_lnk=$(Test-Path "$env:USERPROFILE\Desktop\شو — أونلاين.lnk")" | Tee-Object -FilePath out\numbers.txt -Append
+          reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShoOnline" 2>&1 | Out-Null
+          "after_uninstall_reg_ok=$($LASTEXITCODE -eq 0)" | Tee-Object -FilePath out\numbers.txt -Append
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -64,4 +129,4 @@ jobs:
           name: online-shell
           path: |
             src/shots/*
-            src/target/release/sho-app-online.exe
+            src/out/*
