@@ -97,6 +97,26 @@ jobs:
           @("cold_start_ms=$($sw.ElapsedMilliseconds)","window_title=$t","ram_idle_mb=$ram") | Tee-Object -FilePath numbers-win.txt
           Stop-Process -Id $p.Id -Force
 
+      - name: Web edition cold start and RAM at the login screen
+        shell: pwsh
+        run: |
+          $chrome = "C:\Program Files\Google\Chrome\Application\chrome.exe"
+          $prof = "$PWD\chromeprof"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath $chrome -ArgumentList "--user-data-dir=$prof", "--no-first-run", "--no-default-browser-check", "https://bel-app.nada3tia-1100.workers.dev/" -PassThru
+          $title = ""
+          while ($sw.ElapsedMilliseconds -lt 40000) {
+            Start-Sleep -Milliseconds 100
+            $hit = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.MainWindowTitle -notmatch "New Tab|about:blank|Untitled" } | Select-Object -First 1
+            if ($hit) { $title = $hit.MainWindowTitle; break }
+          }
+          $sw.Stop()
+          $firstMs = $sw.ElapsedMilliseconds
+          Start-Sleep -Seconds 60
+          $ram = (Get-Process chrome -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum / 1MB
+          @("web_cold_start_ms=$firstMs", "web_title=$title", "web_ram_all_chrome_mb=$([math]::Round($ram,1))") | Tee-Object -FilePath numbers-web.txt
+          Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+
       - name: Invoice volume timings
         working-directory: src
         shell: pwsh
@@ -130,6 +150,7 @@ jobs:
           Copy-Item target\release\sho-serve.exe out-win\ -Force
           Copy-Item installer\Sho-Offline-Setup.exe out-win\ -Force
           Copy-Item numbers-win.txt out-win\ -Force
+          if (Test-Path numbers-web.txt) { Copy-Item numbers-web.txt out-win\ -Force }
           if (Test-Path shots) { Copy-Item shots out-win\ -Recurse -Force }
           git config user.email build@sho.local
           git config user.name "Sho build"
@@ -145,5 +166,6 @@ jobs:
           name: windows-results
           path: |
             src/out-win/numbers-win.txt
+            src/out-win/numbers-web.txt
             src/shots/*.png
             src/out-win/Sho-Offline-Setup.exe
