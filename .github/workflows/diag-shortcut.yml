@@ -1,0 +1,33 @@
+name: diag-shortcut
+on:
+  workflow_dispatch:
+
+jobs:
+  diag:
+    runs-on: windows-latest
+    steps:
+      - name: Shortcut creation, four ways
+        shell: pwsh
+        run: |
+          "ps=$($PSVersionTable.PSVersion) cp=$([System.Text.Encoding]::Default.WebName)"
+          $d = "$env:USERPROFILE\Desktop"
+          "desktop_exists=$(Test-Path $d)"
+          $w = New-Object -ComObject WScript.Shell
+          try { $s = $w.CreateShortcut("$d\t-ascii.lnk"); $s.TargetPath="C:\Windows\notepad.exe"; $s.Save(); "ascii_save=ok" } catch { "ascii_save=$($_.Exception.GetType().Name): $($_.Exception.Message)" }
+          "ascii_exists=$(Test-Path "$d\t-ascii.lnk")"
+          $name = -join ([char]0x0634,[char]0x0648)
+          try { $s = $w.CreateShortcut("$d\$name.lnk"); $s.TargetPath="C:\Windows\notepad.exe"; $s.Save(); "arabic_save=ok" } catch { "arabic_save=$($_.Exception.GetType().Name): $($_.Exception.Message)" }
+          "arabic_exists=$(Test-Path "$d\$name.lnk")"
+          Get-ChildItem $d | Select-Object Name | Out-String | Write-Host
+      - name: Same, through powershell 5.1 with an argument
+        shell: pwsh
+        run: |
+          $name = -join ([char]0x0634,[char]0x0648,[char]0x0020,[char]0x0623,[char]0x0648,[char]0x0646,[char]0x0644,[char]0x0627,[char]0x064a,[char]0x0646)
+          $lnk = "$env:USERPROFILE\Desktop\$name.lnk"
+          $script = "$env:TEMP\t.ps1"
+          Set-Content -Path $script -Value 'param([string]$lnk)' -Encoding ASCII
+          Add-Content -Path $script -Value '$w = New-Object -ComObject WScript.Shell' -Encoding ASCII
+          Add-Content -Path $script -Value 'try { $s = $w.CreateShortcut($lnk); $s.TargetPath="C:\Windows\notepad.exe"; $s.Save(); "save=ok" } catch { "save=" + $_.Exception.GetType().Name + ": " + $_.Exception.Message }' -Encoding ASCII
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $script $lnk
+          "exists=$(Test-Path $lnk)"
+          Get-ChildItem "$env:USERPROFILE\Desktop" | Select-Object Name | Out-String | Write-Host
