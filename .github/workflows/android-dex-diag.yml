@@ -1,0 +1,63 @@
+name: android-dex-diag
+
+# Why does d8 crash on the offline tree? This job answers it with data instead
+# of guesses: it compiles the same sources two ways, prints the class file
+# version, and dexes every class on its own so the failure names a file.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-dex-diag.yml']
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the Android tree
+        run: |
+          git clone --branch "${{ github.event.inputs.branch || 'android-core-wire' }}" --depth 1 \
+            https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git and
+
+      - name: Tools
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "build-tools;34.0.0" "platforms;android-34" >/dev/null
+          echo "PLAT=$ANDROID_HOME/platforms/android-34/android.jar" >> "$GITHUB_ENV"
+          echo "BT=$ANDROID_HOME/build-tools/34.0.0" >> "$GITHUB_ENV"
+          java -version 2>&1
+          javac -version
+
+      - name: Compile both ways and dex every class on its own
+        run: |
+          set -x
+          cd and/android/offline
+          mkdir -p /tmp/c8 /tmp/c11
+          javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$PLAT" -classpath "$PLAT" -d /tmp/c8 $(find java -name '*.java') 2>&1 | tail -3
+          javac -encoding UTF-8 --release 11 -classpath "$PLAT" -d /tmp/c11 $(find java -name '*.java') 2>&1 | tail -3
+          echo "--- class file versions ---"
+          javap -v -cp /tmp/c8 com.sho.app.MainActivity 2>/dev/null | grep -m1 "major version" || true
+          javap -v -cp /tmp/c11 com.sho.app.MainActivity 2>/dev/null | grep -m1 "major version" || true
+          echo "--- dex each class alone (source 8 build) ---"
+          fail=0
+          for f in $(find /tmp/c8 -name '*.class'); do
+            n=$(basename "$f" .class)
+            if $BT/d8 --lib "$PLAT" --min-api 21 --output /tmp/dx "$f" >/tmp/d8.out 2>&1; then
+              echo "OK   $n"
+            else
+              echo "FAIL $n"; head -3 /tmp/d8.out; fail=$((fail+1))
+            fi
+          done
+          echo "--- dex each class alone (release 11 build) ---"
+          for f in $(find /tmp/c11 -name '*.class'); do
+            n=$(basename "$f" .class)
+            if $BT/d8 --lib "$PLAT" --min-api 21 --output /tmp/dx "$f" >/tmp/d8.out 2>&1; then
+              echo "OK   $n"
+            else
+              echo "FAIL $n"; head -3 /tmp/d8.out
+            fi
+          done
+          echo "--- dex all together ---"
+          $BT/d8 --lib "$PLAT" --min-api 21 --output /tmp/dx $(find /tmp/c11 -name '*.class') > /tmp/all.out 2>&1 && echo "ALL OK (release 11)" || { echo "ALL FAILED"; head -5 /tmp/all.out; }
+          echo "source8 failures: $fail"
