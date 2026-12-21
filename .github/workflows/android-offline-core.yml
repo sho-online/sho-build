@@ -143,7 +143,7 @@ jobs:
             adb logcat -d -s ShoCore:I | tee core.log
             grep -q "ShoCore.*READY" core.log
             grep -q "ShoCore.*HEALTH" core.log
-            grep -q "ShoCore.*DATA worker" core.log
+            grep -q "ShoCore.*DATA core" core.log
             if grep -q "ShoCore.*FAILED\|library not loaded" core.log; then echo "CORE_IN_APK NO"; exit 1; fi
             echo "CORE_IN_APK YES"
 
