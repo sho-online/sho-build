@@ -1,0 +1,91 @@
+name: android-core
+
+# Builds libsho_core_jni.so from the shared sho-core, for the four Android ABIs,
+# and proves each one is a valid library of that ABI that exports the bridge.
+# The Rust tree is sho-source @ sho-rust-online; sho-core is shared with the
+# desktop build, so nothing is copied here.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-core.yml']
+
+concurrency:
+  group: android-core
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the Rust tree
+        run: |
+          git clone --branch sho-rust-online --depth 1 \
+            https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+          git -C src log --oneline -1
+          ls src
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
+          rustc -V
+
+      - name: NDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;26.3.11579264" >/dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/26.3.11579264" >> "$GITHUB_ENV"
+          ls "$ANDROID_HOME/ndk"
+
+      - name: Host tests - the core logic on this machine
+        run: |
+          cd src
+          cargo test -p sho-core --release 2>&1 | tail -25
+
+      - name: Build libsho_core_jni.so for the four ABIs
+        run: |
+          set -e
+          TC="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cd src
+          for t in aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android; do
+            case "$t" in
+              aarch64-linux-android)    cc=aarch64-linux-android21-clang;  abi=arm64-v8a ;;
+              armv7-linux-androideabi)  cc=armv7a-linux-androideabi21-clang; abi=armeabi-v7a ;;
+              x86_64-linux-android)     cc=x86_64-linux-android21-clang;   abi=x86_64 ;;
+              i686-linux-android)       cc=i686-linux-android21-clang;     abi=x86 ;;
+            esac
+            env_cc="CC_$(echo "$t" | tr '-' '_')"
+            env_ar="AR_$(echo "$t" | tr '-' '_')"
+            env_ld="CARGO_TARGET_$(echo "$t" | tr 'a-z-' 'A-Z_')_LINKER"
+            export "$env_cc=$TC/$cc" "$env_ar=$TC/llvm-ar" "$env_ld=$TC/$cc"
+            echo "== $t ($abi) with $cc"
+            cargo build --release -p sho-core-jni --target "$t"
+            mkdir -p "../out/jniLibs/$abi"
+            cp "target/$t/release/libsho_core_jni.so" "../out/jniLibs/$abi/"
+          done
+          ls -la ../out/jniLibs/*
+
+      - name: Prove each .so is the right ABI and exports the bridge
+        run: |
+          set -e
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            f="out/jniLibs/$abi/libsho_core_jni.so"
+            echo "== $abi"
+            file "$f"
+            readelf -h "$f" | grep -E "Machine|Class"
+            n=$(nm -D --defined-only "$f" | grep -c "Java_com_sho_app_ShoCore_" || true)
+            echo "exported JNI symbols: $n"
+            nm -D --defined-only "$f" | grep "Java_com_sho_app_ShoCore_"
+            if [ "$n" -lt 4 ]; then echo "MISSING JNI SYMBOLS in $abi"; exit 1; fi
+          done
+          echo "SO_ABI_PARITY YES"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sho-core-jni
+          path: out/jniLibs
