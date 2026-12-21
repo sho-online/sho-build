@@ -39,6 +39,14 @@ jobs:
           git -C rust log --oneline -1
           git -C and log --oneline -1
 
+      # d8 crashes with an internal NPE on the runner's default JDK (25); the
+      # Android build tools expect 17. This is the whole reason the offline apk
+      # failed to dex while the online one built.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
