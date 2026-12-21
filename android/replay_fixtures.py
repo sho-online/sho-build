@@ -21,12 +21,16 @@ import urllib.request
 IGNORED_KEYS = {
     "id", "ts", "createdAt", "invoiceId", "saleId", "debtId", "invNo",
     "cashier", "hasImage", "session", "code", "expiresAt", "token",
+    # per-run values: the worker and the core both invent them
+    "deviceId", "userId", "firstTs", "lastTs", "lastSeen", "createdTs",
 }
 
 
 def call(url, method, body, session):
     data = None if body is None else json.dumps(body).encode()
-    headers = {"Content-Type": "application/json"}
+    # the fixtures were captured from a worker called by undici, and the core
+    # records the caller's user agent, so send the same one
+    headers = {"Content-Type": "application/json", "User-Agent": "undici"}
     if session:
         headers["Cookie"] = "bel_session=" + session
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
