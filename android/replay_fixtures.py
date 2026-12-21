@@ -135,7 +135,12 @@ def main():
                 sale_alias[m.group(1)] = codes[0]
 
         if status != c["status"]:
-            d = [f"status: worker={c['status']} core={status}"]
+            said = ""
+            if isinstance(js, dict):
+                said = str(js.get("error") or js)[:160]
+            elif js is not None:
+                said = str(js)[:160]
+            d = [f"status: worker={c['status']} core={status}  core said: {said}"]
         else:
             d = diff(c.get("json"), js)
         total += len(d)
