@@ -47,19 +47,19 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: The offline page itself
+      - name: The page exactly as it shipped
         run: |
-          # The tree carries the offline assets but not index.html, which is the
-          # page the whole app is. It comes from the frozen v31.46 build, the
-          # same source the online apk uses.
-          # The offline page is the one that shipped in the 2.16 offline apk, not
-          # the online v31.46 dist: it is the build that knows the local worker.
+          # The tree's assets differ from the shipped offline apk (a different
+          # sql-wasm pair, which the webview rejects with "wasm function
+          # signature contains illegal type"). The apk is the source of truth:
+          # take its whole assets/app, not a rebuild of it.
           curl -sSL -o shipped-offline.apk \
             "https://github.com/sho-online/sho-downloads/releases/download/android-2.16/Sho-Android-offline-2.16.apk"
-          unzip -p shipped-offline.apk assets/app/index.html > and/android/offline/assets/app/index.html
-          wc -c and/android/offline/assets/app/index.html
-          md5sum and/android/offline/assets/app/index.html
-          ls -la and/android/offline/assets/app/index.html
+          rm -rf and/android/offline/assets/app
+          mkdir -p and/android/offline/assets
+          (cd and/android/offline/assets && unzip -q ../../shipped-offline.apk 'assets/app/*' && mv assets/app app && rmdir assets)
+          ls and/android/offline/assets/app | head
+          md5sum and/android/offline/assets/app/sql-wasm.wasm and/android/offline/assets/app/index.html
 
       - name: Rust toolchain
         run: |
