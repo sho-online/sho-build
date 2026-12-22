@@ -171,6 +171,88 @@ jobs:
           if ($apiCode -ne 402) { throw "the shop API was reachable before activation (status $apiCode)" }
           if ($act -and $act.need -eq 'no_internet') { throw 'the gate could not reach the licence server from the runner' }
 
+      - name: Activate the installed app with a real one-time code
+        if: vars.RUN_LICENCE_TEST == '1'
+        working-directory: src
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $out = Join-Path $PWD 'shots'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save((Join-Path $out $name), [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            return (Get-FileHash (Join-Path $out $name) -Algorithm SHA256).Hash
+          }
+          function AppPort($procId) {
+            foreach ($row in (netstat -ano | Select-String "LISTENING")) {
+              $parts = @(($row.ToString() -split '\s+') | Where-Object { $_ })
+              if ($parts.Count -ge 5 -and $parts[-1] -eq "$procId") {
+                $cand = [int](($parts[1] -split ':')[-1])
+                if ($cand -gt 1024) { return $cand }
+              }
+            }
+            return 0
+          }
+          $app = 'D:\Sho\sho-app.exe'
+          if (-not (Test-Path $app)) { $app = (Get-ChildItem 'D:\Sho' -Filter '*.exe' -Recurse | Select-Object -First 1).FullName }
+          $p = Start-Process -FilePath $app -PassThru
+          Start-Sleep -Seconds 9
+          $port = AppPort $p.Id
+          if ($port -eq 0) { throw 'no local port from the installed app' }
+          $st = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/state" -TimeoutSec 20
+          "panel_device_code=$($st.deviceCode)" | Tee-Object -FilePath numbers-win.txt -Append
+          # a wrong code must be refused by the licence server, not by a dead network
+          $bad = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/activate" -Method Post -ContentType 'application/json' -Body '{"phone":"01000000000","code":"AAAAA-AAAAA"}' -TimeoutSec 45
+          "wrong_code_ok=$($bad.ok) wrong_code_need=$($bad.need) wrong_code_error=$($bad.error)" | Tee-Object -FilePath numbers-win.txt -Append
+          if ($bad.ok) { throw 'a bogus activation code was accepted' }
+          if ($bad.need -eq 'no_internet') { throw 'the gate could not reach the licence server' }
+          # the operator mints a real one-time code for the device code above and
+          # publishes it as phone|code; poll until it appears
+          $handoff = 'https://raw.githubusercontent.com/sho-online/ci-handoff-25110421/main/code.txt'
+          $line = $null
+          $deadline = (Get-Date).AddMinutes(14)
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 20
+            try {
+              $txt = (Invoke-WebRequest -Uri $handoff -UseBasicParsing -TimeoutSec 20).Content.Trim()
+              if ($txt -and $txt -ne 'PENDING' -and $txt.Contains('|')) { $line = $txt; break }
+            } catch { }
+          }
+          if (-not $line) { throw 'no activation code was published in time' }
+          $parts = $line.Split('|')
+          $phone = $parts[0].Trim(); $code = $parts[1].Trim()
+          "panel_code_used=$($code.Substring(0,5))... phone=$phone" | Tee-Object -FilePath numbers-win.txt -Append
+          $body = @{ phone = $phone; code = $code } | ConvertTo-Json
+          $act = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/activate" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 60
+          "real_activate_ok=$($act.ok) state=$($act.state) error=$($act.error)" | Tee-Object -FilePath numbers-win.txt -Append
+          if (-not $act.ok) { throw "real activation failed: $($act.error)" }
+          Start-Sleep -Seconds 3
+          $page = (Invoke-WebRequest -Uri "http://127.0.0.1:$port/" -UseBasicParsing -TimeoutSec 20).Content
+          "after_activation_is_app=$([bool]($page -match 'إعداد حساب'))" | Tee-Object -FilePath numbers-win.txt -Append
+          $st2 = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/state" -TimeoutSec 20
+          "after_activation_state=$($st2.state)" | Tee-Object -FilePath numbers-win.txt -Append
+          $hashes = [ordered]@{}
+          $hashes['06-activated'] = Shot '06-activated.png'
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          # restart: the activation must survive on the same machine
+          $p2 = Start-Process -FilePath $app -PassThru
+          Start-Sleep -Seconds 9
+          $port2 = AppPort $p2.Id
+          if ($port2 -eq 0) { throw 'the app did not come back after the restart' }
+          $st3 = Invoke-RestMethod -Uri "http://127.0.0.1:$port2/__gate/api/state" -TimeoutSec 20
+          "after_restart_state=$($st3.state)" | Tee-Object -FilePath numbers-win.txt -Append
+          $page2 = (Invoke-WebRequest -Uri "http://127.0.0.1:$port2/" -UseBasicParsing -TimeoutSec 20).Content
+          "after_restart_is_app=$([bool]($page2 -match 'إعداد حساب'))" | Tee-Object -FilePath numbers-win.txt -Append
+          $hashes['07-after-restart'] = Shot '07-after-restart.png'
+          Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
+          if ($st3.state -ne 'active') { throw "the licence did not survive the restart (state=$($st3.state))" }
+
       - name: Cold start and RAM
         working-directory: src
         shell: pwsh
