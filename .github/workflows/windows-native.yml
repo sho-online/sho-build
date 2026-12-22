@@ -206,6 +206,8 @@ jobs:
           if ($port -eq 0) { throw 'no local port from the installed app' }
           $st = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/state" -TimeoutSec 20
           "panel_device_code=$($st.deviceCode)" | Tee-Object -FilePath numbers-win.txt -Append
+          # publish the device code so the operator can mint a real one-time code
+          try { Invoke-RestMethod -Uri "https://ntfy.sh/sho-ci-gate-9x71kd" -Method Post -Body "device $($st.deviceCode)" -TimeoutSec 20 | Out-Null } catch { }
           # a wrong code must be refused by the licence server, not by a dead network
           $bad = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/activate" -Method Post -ContentType 'application/json' -Body '{"phone":"01000000000","code":"AAAAA-AAAAA"}' -TimeoutSec 45
           "wrong_code_ok=$($bad.ok) wrong_code_need=$($bad.need) wrong_code_error=$($bad.error)" | Tee-Object -FilePath numbers-win.txt -Append
