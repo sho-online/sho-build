@@ -259,6 +259,20 @@ jobs:
           "after_restart_state=$($st3.state)" | Tee-Object -FilePath numbers-win.txt -Append
           $page2 = (Invoke-WebRequest -Uri "http://127.0.0.1:$port2/" -UseBasicParsing -TimeoutSec 20).Content
           "after_restart_is_app=$([bool]($page2 -match 'إعداد حساب'))" | Tee-Object -FilePath numbers-win.txt -Append
+          # the app may open on the prayer warning: dismiss it so the shot shows the app
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          $skipClicked = $false
+          try {
+            $h2 = (Get-Process -Id $p2.Id -ErrorAction SilentlyContinue).MainWindowHandle
+            if ($h2 -ne 0) {
+              $root = [System.Windows.Automation.AutomationElement]::FromHandle($h2)
+              $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'تخطي التنبيه')
+              $btn = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+              if ($btn) { $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $skipClicked = $true }
+            }
+          } catch { }
+          "prayer_skip_clicked=$skipClicked" | Tee-Object -FilePath numbers-win.txt -Append
+          Start-Sleep -Seconds 4
           $hashes['07-after-restart'] = Shot '07-after-restart.png'
           Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
           if ($st3.state -ne 'active') { throw "the licence did not survive the restart (state=$($st3.state))" }
