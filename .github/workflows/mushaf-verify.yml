@@ -23,6 +23,9 @@ jobs:
           md5sum mushaf.apk
           $ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging mushaf.apk | head -3
           $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs mushaf.apk | head -3
+          ACT=$($ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging mushaf.apk | sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p")
+          echo "launchable activity: $ACT"
+          echo "MUSHAF_ACT=$ACT" >> "$GITHUB_ENV"
       - name: KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -41,9 +44,8 @@ jobs:
             mkdir -p shots
             adb logcat -c || true
             adb install -r mushaf.apk
-            ACT=$(adb shell cmd package resolve-activity --brief com.mushaf.reader | tail -1 | tr -d '\r')
-            echo "ACT=$ACT"
-            adb shell am start -W -n "$ACT"
+            echo "ACT=$MUSHAF_ACT"
+            adb shell am start -W -n "$MUSHAF_ACT" || adb shell monkey -p com.mushaf.reader 1
             sleep 35
             adb exec-out screencap -p > shots/01-open.png
             adb logcat -d | grep -iE "FATAL|AndroidRuntime|mushaf" | tail -40 || true
