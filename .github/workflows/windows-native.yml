@@ -35,56 +35,113 @@ jobs:
           & "C:\Program Files (x86)\NSIS\makensis.exe" installer\installer.nsi
           Get-Item installer\Sho-Offline-Setup.exe | ForEach-Object { "setup_bytes=$($_.Length)" }
 
-      - name: Screenshot the installer
+      - name: Run the installer through its wizard and screenshot each screen
         working-directory: src
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path shots | Out-Null
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type -TypeDefinition 'using System;using System.Text;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string n);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindowEx(IntPtr p,IntPtr a,string cls,string name);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int m);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,string l);[DllImport("user32.dll")]public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,IntPtr l);}'
-          function Shot($p) {
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+          $out = Join-Path $PWD 'shots'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          function Shot($name) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
             $g = [System.Drawing.Graphics]::FromImage($bmp)
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $p = Join-Path $out $name
             $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            return (Get-FileHash $p -Algorithm SHA256).Hash
           }
-          function Txt($h) { $sb = New-Object System.Text.StringBuilder 512; [void][W]::GetWindowText($h, $sb, 512); return $sb.ToString() }
-          function ClickIn($parent, $like) {
-            $cur = [IntPtr]::Zero
-            while ($true) {
-              $cur = [W]::FindWindowEx($parent, $cur, "Button", $null)
-              if ($cur -eq [IntPtr]::Zero) { break }
-              $t = Txt $cur
-              if ($t -like "*$like*") { [void][W]::SendMessage($cur, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); return "clicked '$t'" }
+          function UiRoot($h) { [System.Windows.Automation.AutomationElement]::FromHandle($h) }
+          function FindButtons($h) {
+            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+            return (UiRoot $h).FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
+          }
+          function ClickButton($h, $pattern) {
+            $all = FindButtons $h
+            foreach ($b in $all) {
+              if ($b.Current.Name -match $pattern -and $b.Current.IsEnabled) {
+                $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return "clicked: $($b.Current.Name)"
+              }
             }
-            return "not found: $like"
+            return "none matched /$pattern/; buttons seen: " + (($all | ForEach-Object { $_.Current.Name }) -join ' | ')
           }
-          function SetPath($parent, $value) {
-            $e = [W]::FindWindowEx($parent, [IntPtr]::Zero, "Edit", $null)
-            if ($e -ne [IntPtr]::Zero) { [void][W]::SendMessage($e, 0x000C, [IntPtr]::Zero, $value); return "path=$value" }
-            return "no edit box"
+          function SetEdit($h, $value) {
+            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
+            $e = (UiRoot $h).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+            if ($e) { $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($value); return "path=$value" }
+            return 'no edit box'
           }
-          $p = Start-Process -FilePath "installer\Sho-Offline-Setup.exe" -PassThru
-          Start-Sleep -Seconds 6
-          $h = [W]::FindWindow($null, "تسطيب شو — نسخة الأوفلاين")
-          "hwnd=$h" | Out-Host
-          Shot "$PWD\shots\01-welcome.png"
-          ClickIn $h "التالي" | Out-Host
-          Start-Sleep -Seconds 3
-          Shot "$PWD\shots\02-location.png"
-          SetPath $h "C:\Sho" | Out-Host
-          Start-Sleep -Seconds 1
-          ClickIn $h "التالي" | Out-Host
-          Start-Sleep -Seconds 3
-          Shot "$PWD\shots\03-warning.png"
-          $mb = [W]::FindWindow("#32770", $null)
-          if ($mb -ne [IntPtr]::Zero) { ClickIn $mb "لا" | Out-Host }
+          function WaitWindow($procId, $timeoutSec) {
+            $deadline = (Get-Date).AddSeconds($timeoutSec)
+            while ((Get-Date) -lt $deadline) {
+              $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
+              if ($p -and $p.MainWindowHandle -ne 0) { return $p.MainWindowHandle }
+              Start-Sleep -Milliseconds 400
+            }
+            return [IntPtr]::Zero
+          }
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath 'installer\Sho-Offline-Setup.exe' -PassThru
+          $h = WaitWindow $p.Id 40
+          "installer_hwnd=$h" | Out-Host
+          if ($h -eq [IntPtr]::Zero) { throw 'the installer window never appeared' }
           Start-Sleep -Seconds 2
-          ClickIn $h "التالي" | Out-Host
-          Start-Sleep -Seconds 15
-          Shot "$PWD\shots\04-finish.png"
-          Get-Process -Name "Sho-Offline-Setup" -ErrorAction SilentlyContinue | Stop-Process -Force
+          $hashes = [ordered]@{}
+          $hashes['01-welcome'] = Shot '01-welcome.png'
+          ClickButton $h 'التالي|Next' | Out-Host
+          Start-Sleep -Seconds 2
+          $hashes['02-location'] = Shot '02-location.png'
+          SetEdit $h 'C:\Sho' | Out-Host
+          Start-Sleep -Milliseconds 700
+          ClickButton $h 'التالي|Next' | Out-Host
+          Start-Sleep -Seconds 3
+          # the "you picked C:" warning is a separate dialog owned by the same process
+          $dialog = [IntPtr]::Zero
+          $desk = [System.Windows.Automation.AutomationElement]::RootElement
+          $wcond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window)
+          foreach ($w in $desk.FindAll([System.Windows.Automation.TreeScope]::Children, $wcond)) {
+            if ($w.Current.ProcessId -eq $p.Id -and $w.Current.NativeWindowHandle -ne [int]$h) { $dialog = [IntPtr]$w.Current.NativeWindowHandle }
+          }
+          "warning_dialog=$dialog" | Out-Host
+          $hashes['03-warning'] = Shot '03-warning.png'
+          if ($dialog -ne [IntPtr]::Zero) { ClickButton $dialog 'نعم|Yes|موافق|OK' | Out-Host; Start-Sleep -Seconds 2 }
+          $hashes['04-progress'] = Shot '04-progress.png'
+          # wait for the finish page: the last page's button is إنهاء/Finish
+          $finish = $null
+          $deadline = (Get-Date).AddSeconds(180)
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 3
+            $all = FindButtons $h
+            $finish = $all | Where-Object { $_.Current.Name -match 'إنهاء|Finish' -and $_.Current.IsEnabled } | Select-Object -First 1
+            if ($finish) { break }
+          }
+          $sw.Stop()
+          if (-not $finish) { throw 'the wizard never reached the finish page' }
+          $hashes['05-finish'] = Shot '05-finish.png'
+          "install_seconds=$([math]::Round($sw.Elapsed.TotalSeconds,1))" | Tee-Object -FilePath numbers-win.txt -Append
+          $finish.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+          Start-Sleep -Seconds 3
+          $distinct = ($hashes.Values | Sort-Object -Unique).Count
+          "screens=$($hashes.Count) distinct=$distinct" | Tee-Object -FilePath numbers-win.txt -Append
+          $hashes.GetEnumerator() | ForEach-Object { "shot $($_.Key) $($_.Value)" } | Out-Host
+          if ($distinct -ne $hashes.Count) { throw "two wizard screens came out identical - the clicks did not move the wizard" }
+          # the installed app must open
+          $app = 'C:\Sho\sho-app.exe'
+          if (-not (Test-Path $app)) { $app = (Get-ChildItem 'C:\Sho' -Filter '*.exe' | Select-Object -First 1).FullName }
+          "app_path=$app" | Tee-Object -FilePath numbers-win.txt -Append
+          $appSw = [Diagnostics.Stopwatch]::StartNew()
+          $ap = Start-Process -FilePath $app -PassThru
+          $ah = WaitWindow $ap.Id 40
+          $appSw.Stop()
+          "app_window_hwnd=$ah" | Out-Host
+          if ($ah -eq [IntPtr]::Zero) { throw 'the installed app never opened a window' }
+          Start-Sleep -Seconds 3
+          $hashes['06-app'] = Shot '06-app.png'
+          "installed_app_start_ms=$($appSw.ElapsedMilliseconds)" | Tee-Object -FilePath numbers-win.txt -Append
+          Stop-Process -Id $ap.Id -Force -ErrorAction SilentlyContinue
 
       - name: Cold start and RAM
         working-directory: src
