@@ -44,13 +44,20 @@ jobs:
             adb install -r mushaf.apk
             adb shell am start -W -n com.mushaf.reader/com.mushaf.reader.MainActivity
             sleep 15
-            adb exec-out screencap -p > shots/step-1.png
-            adb shell dumpsys window | grep mCurrentFocus
-            sleep 15
-            adb exec-out screencap -p > shots/step-2.png
-            sleep 15
-            adb exec-out screencap -p > shots/step-3.png
-            adb logcat -d | grep -iE "FATAL|AndroidRuntime|mushaf" | tail -60
+            adb exec-out screencap -p > shots/1-welcome.png
+            adb shell input tap 160 600
+            sleep 10
+            adb exec-out screencap -p > shots/2-after-ok.png
+            adb shell input swipe 160 500 160 120 400
+            sleep 6
+            adb exec-out screencap -p > shots/3-next-page.png
+            adb shell input swipe 300 320 40 320 400
+            sleep 6
+            adb exec-out screencap -p > shots/4-swipe.png
+            adb shell input tap 160 320
+            sleep 6
+            adb exec-out screencap -p > shots/5-tap.png
+            adb logcat -d | grep -iE "FATAL|AndroidRuntime" | tail -30
             ls -la shots
       - uses: actions/upload-artifact@v4
         if: always()
