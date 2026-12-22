@@ -91,10 +91,31 @@ def main():
     time.sleep(3)
     adb("shell", "settings", "put", "secure", "android_id", "0123456789abcdef")
     print("[id]", adb("shell", "settings", "get", "secure", "android_id").stdout.strip())
+    # The licence device code comes from a keypair the page keeps in
+    # files/state/devkey.json. Restoring that file before the first launch keeps
+    # the code the same between runs, so a licence issued for it stays valid.
+    key = os.path.join(os.path.dirname(os.path.abspath(__file__)), "devkey.json")
     adb("shell", "am", "force-stop", "com.sho.accounts")
+    if os.path.exists(key):
+        adb("push", key, "/data/local/tmp/devkey.json")
+        adb("root")
+        time.sleep(2)
+        adb("shell", "mkdir", "-p", "/data/data/com.sho.accounts/files/state")
+        adb("shell", "cp", "/data/local/tmp/devkey.json", "/data/data/com.sho.accounts/files/state/devkey.json")
+        uid = adb("shell", "stat", "-c", "%u", "/data/data/com.sho.accounts").stdout.strip()
+        gid = adb("shell", "stat", "-c", "%g", "/data/data/com.sho.accounts").stdout.strip()
+        if uid:
+            adb("shell", "chown", "-R", uid + ":" + gid, "/data/data/com.sho.accounts/files/state")
+            adb("shell", "chmod", "600", "/data/data/com.sho.accounts/files/state/devkey.json")
+        print("[key] restored")
     adb("shell", "am", "start", "-W", "-n", "com.sho.accounts/com.sho.app.MainActivity")
     time.sleep(30)
     shot("01-start")
+    if not os.path.exists(key):
+        adb("root")
+        time.sleep(2)
+        got = adb("shell", "cat", "/data/data/com.sho.accounts/files/state/devkey.json").stdout.strip()
+        print("[key] pulled:", got[:400])
     show("start")
 
     # activation gate: phone + code, then the button (coordinates are the ones
