@@ -1,0 +1,62 @@
+name: mushaf-verify
+
+# Opens the signed mushaf apk on an emulator and keeps what the screen showed.
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build tools
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "build-tools;34.0.0" "platforms;android-34" >/dev/null
+      - name: Download and check the apk
+        run: |
+          curl -sSL -o mushaf.apk "https://github.com/sho-online/mushaf-source/releases/download/core-build/mushaf-core-signed.apk"
+          ls -la mushaf.apk
+          md5sum mushaf.apk
+          $ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging mushaf.apk | head -3
+          $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs mushaf.apk | head -3
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Run it on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel auto
+          emulator-boot-timeout: 900
+          script: |
+            set -x
+            mkdir -p shots
+            adb logcat -c || true
+            adb install -r mushaf.apk
+            PKG=$($ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging mushaf.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+            echo "PKG=$PKG"
+            adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+            sleep 20
+            adb exec-out screencap -p > shots/01-open.png
+            adb logcat -d | grep -iE "FATAL|AndroidRuntime|$PKG" | tail -40 || true
+            # a few taps and swipes, keeping each screen
+            adb shell input swipe 160 500 160 150 300; sleep 4
+            adb exec-out screencap -p > shots/02-swipe.png
+            adb shell input tap 300 40; sleep 4
+            adb exec-out screencap -p > shots/03-top.png
+            adb shell input keyevent 4; sleep 3
+            adb exec-out screencap -p > shots/04-back.png
+            ls -la shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mushaf-verify
+          path: shots/*.png
