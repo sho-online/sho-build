@@ -88,8 +88,16 @@ jobs:
           $hashes['02-location'] = Shot '02-location.png'
           # keep the default install folder (the wizard offers D:\Sho) and go on
           PressEnter $p.Id
-          Start-Sleep -Milliseconds 1500
-          $hashes['03-progress'] = Shot '03-progress.png'
+          # catch the bar actually moving, not the finished page
+          $progressShot = $null
+          $pdeadline = (Get-Date).AddSeconds(60)
+          while ((Get-Date) -lt $pdeadline -and -not $progressShot) {
+            Start-Sleep -Milliseconds 1200
+            $cand = Shot '03-progress.png'
+            if ($cand -ne $hashes['02-location']) { $progressShot = $cand }
+          }
+          $hashes['03-progress'] = if ($progressShot) { $progressShot } else { Shot '03-progress.png' }
+          "progress_captured=$([bool]$progressShot)" | Tee-Object -FilePath numbers-win.txt -Append
           # the install is done the moment the app binary exists
           $deadline = (Get-Date).AddSeconds(240)
           while ((Get-Date) -lt $deadline -and -not (Test-Path 'D:\Sho\sho-app.exe')) { Start-Sleep -Seconds 2 }
@@ -300,7 +308,9 @@ jobs:
         working-directory: src
         shell: pwsh
         run: |
-          $env:SHO_DATA_DIR = "$PWD\bench"
+          # the licence marker is per machine; use the installed data folder so this
+          # instance reuses the activation the app already has
+          $env:SHO_DATA_DIR = "D:\Sho\sho-data"
           New-Item -ItemType Directory -Force -Path bench | Out-Null
           $srv = Start-Process -FilePath "target\release\sho-serve.exe" -ArgumentList "--port","8751" -PassThru -RedirectStandardOutput "bench.log"
           Start-Sleep -Seconds 2
