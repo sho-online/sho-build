@@ -41,17 +41,17 @@ jobs:
             mkdir -p shots
             adb logcat -c || true
             adb install -r mushaf.apk
-            PKG=com.mushaf.reader
-            adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+            ACT=$(adb shell cmd package resolve-activity --brief com.mushaf.reader | tail -1 | tr -d '\r')
+            echo "ACT=$ACT"
+            adb shell am start -W -n "$ACT"
             sleep 35
             adb exec-out screencap -p > shots/01-open.png
-            adb logcat -d | grep -iE "FATAL|AndroidRuntime|$PKG" | tail -40 || true
-            # a few taps and swipes, keeping each screen
-            adb shell input swipe 160 500 160 150 300; sleep 4
+            adb logcat -d | grep -iE "FATAL|AndroidRuntime|mushaf" | tail -40 || true
+            adb shell input swipe 160 500 160 150 300; sleep 5
             adb exec-out screencap -p > shots/02-swipe.png
-            adb shell input tap 300 40; sleep 4
+            adb shell input tap 300 40; sleep 5
             adb exec-out screencap -p > shots/03-top.png
-            adb shell input keyevent 4; sleep 3
+            adb shell input keyevent 4; sleep 4
             adb exec-out screencap -p > shots/04-back.png
             ls -la shots
       - uses: actions/upload-artifact@v4
