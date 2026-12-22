@@ -230,12 +230,13 @@ jobs:
             Start-Sleep -Seconds 20
             try {
               $txt = (Invoke-WebRequest -Uri $handoff -UseBasicParsing -TimeoutSec 20).Content.Trim()
-              if ($txt -and $txt -ne 'PENDING' -and $txt.Contains('|')) { $line = $txt; break }
+              # only a line minted for THIS device counts, never a stale one
+              if ($txt -and $txt.Contains($st.deviceCode) -and $txt.Contains('|')) { $line = $txt; break }
             } catch { }
           }
           if (-not $line) { throw 'no activation code was published in time' }
           $parts = $line.Split('|')
-          $phone = $parts[0].Trim(); $code = $parts[1].Trim()
+          $phone = $parts[1].Trim(); $code = $parts[2].Trim()
           "panel_code_used=$($code.Substring(0,5))... phone=$phone" | Tee-Object -FilePath numbers-win.txt -Append
           $body = @{ phone = $phone; code = $code } | ConvertTo-Json
           $act = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/activate" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 60
