@@ -224,13 +224,15 @@ jobs:
           if ($bad.need -eq 'no_internet') { throw 'the gate could not reach the licence server' }
           # the operator mints a real one-time code for the device code above and
           # publishes it as phone|code; poll until it appears
-          $handoff = 'https://raw.githubusercontent.com/sho-online/ci-handoff-25110421/main/code.txt'
+          # the raw host caches for minutes; the contents API is immediate
+          $handoff = 'https://api.github.com/repos/sho-online/ci-handoff-25110421/contents/code.txt'
           $line = $null
           $deadline = (Get-Date).AddMinutes(14)
           while ((Get-Date) -lt $deadline) {
-            Start-Sleep -Seconds 20
+            Start-Sleep -Seconds 30
             try {
-              $txt = (Invoke-WebRequest -Uri $handoff -UseBasicParsing -TimeoutSec 20).Content.Trim()
+              $j = Invoke-RestMethod -Uri $handoff -Headers @{ 'User-Agent' = 'sho-ci' } -TimeoutSec 20
+              $txt = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($j.content)).Trim()
               # only a line minted for THIS device counts, never a stale one
               if ($txt -and $txt.Contains($st.deviceCode) -and $txt.Contains('|')) { $line = $txt; break }
             } catch { }
