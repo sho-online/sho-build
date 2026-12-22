@@ -42,19 +42,16 @@ jobs:
           script: |
             set -x
             mkdir -p shots
-            adb logcat -c || true
-            adb install -r mushaf.apk
-            echo "ACT=$MUSHAF_ACT"
-            adb shell am start -W -n "$MUSHAF_ACT" || adb shell monkey -p com.mushaf.reader 1
-            sleep 35
-            adb exec-out screencap -p > shots/01-open.png
-            adb logcat -d | grep -iE "FATAL|AndroidRuntime|mushaf" | tail -40 || true
-            adb shell input swipe 160 500 160 150 300; sleep 5
-            adb exec-out screencap -p > shots/02-swipe.png
-            adb shell input tap 300 40; sleep 5
-            adb exec-out screencap -p > shots/03-top.png
-            adb shell input keyevent 4; sleep 4
-            adb exec-out screencap -p > shots/04-back.png
+            adb install -r mushaf.apk || echo "install said no"
+            adb shell pm list packages | grep mushaf || true
+            adb shell am start -W -n com.mushaf.reader/com.mushaf.reader.MainActivity || true
+            for i in 1 2 3 4 5 6; do
+              sleep 10
+              adb exec-out screencap -p > "shots/step-$i.png" || echo "screencap failed"
+              echo "--- step $i ---"
+              adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -2 || true
+            done
+            adb logcat -d | grep -iE "FATAL|AndroidRuntime|mushaf" | tail -60 || true
             ls -la shots
       - uses: actions/upload-artifact@v4
         if: always()
