@@ -7,6 +7,7 @@ Prints the visible text of each screen so the walk can be judged without
 guessing, and writes one PNG per step. Taps are found by text, not coordinates,
 so a layout change shows up as "not found" instead of a wrong tap.
 """
+import os
 import re
 import subprocess
 import sys
@@ -89,6 +90,19 @@ def main():
     time.sleep(30)
     shot("01-start")
     show("start")
+
+    # activation gate: phone + code, then the button (coordinates are the ones
+    # in the 320x640 emulator screenshots)
+    code = os.environ.get("SHO_CODE", "").strip()
+    if code:
+        adb("shell", "input", "tap", "160", "405")
+        type_text("01000000001")
+        adb("shell", "input", "tap", "160", "480")
+        type_text(code.replace("-", ""))
+        adb("shell", "input", "tap", "160", "548")
+        time.sleep(8)
+        shot("00-after-activation")
+        show("after activation")
 
     # first run: name / phone / password, then the button
     tap_class("EditText", 0)
