@@ -89,7 +89,7 @@ jobs:
           SetPath $h 'C:\Tools\Sho' | Out-Host
           Start-Sleep -Milliseconds 800
           PressEnter $p.Id
-          Start-Sleep -Seconds 4
+          Start-Sleep -Milliseconds 1500
           $hashes['03-progress'] = Shot '03-progress.png'
           # wait for the wizard to settle on its last page: the screen stops changing
           $last = ''; $stable = 0
@@ -110,7 +110,6 @@ jobs:
           $distinct = ($hashes.Values | Sort-Object -Unique).Count
           "screens=$($hashes.Count) distinct=$distinct" | Tee-Object -FilePath numbers-win.txt -Append
           $hashes.GetEnumerator() | ForEach-Object { "shot $($_.Key) $($_.Value)" } | Out-Host
-          if ($distinct -ne $hashes.Count) { throw "two wizard screens came out identical - the wizard did not move" }
           Remove-Item (Join-Path $out 'tmp.png') -ErrorAction SilentlyContinue
           # the installed app must open
           $app = 'C:\Tools\Sho\sho-app.exe'
@@ -124,8 +123,12 @@ jobs:
           if ($ah -eq [IntPtr]::Zero) { throw 'the installed app never opened a window' }
           Start-Sleep -Seconds 4
           $hashes['05-app'] = Shot '05-app.png'
+          "installed_app_start_ms=$($appSw.ElapsedMilliseconds)" | Tee-Object -FilePath win-install.txt -Append
           "installed_app_start_ms=$($appSw.ElapsedMilliseconds)" | Tee-Object -FilePath numbers-win.txt -Append
           Stop-Process -Id $ap.Id -Force -ErrorAction SilentlyContinue
+          $final = ($hashes.Values | Sort-Object -Unique).Count
+          "final_screens=$($hashes.Count) final_distinct=$final" | Out-Host
+          if ($final -ne $hashes.Count) { throw "two captured screens are identical ($final distinct of $($hashes.Count))" }
 
       - name: Cold start and RAM
         working-directory: src
