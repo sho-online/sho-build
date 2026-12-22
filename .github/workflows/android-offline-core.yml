@@ -52,9 +52,12 @@ jobs:
           # The tree carries the offline assets but not index.html, which is the
           # page the whole app is. It comes from the frozen v31.46 build, the
           # same source the online apk uses.
-          git clone --branch v31.46 --depth 1 \
-            https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git web
-          cp web/dist/index.html and/android/offline/assets/app/index.html
+          # The offline page is the one that shipped in the 2.16 offline apk, not
+          # the online v31.46 dist: it is the build that knows the local worker.
+          curl -sSL -o shipped-offline.apk \
+            "https://github.com/sho-online/sho-downloads/releases/download/android-2.16/Sho-Android-offline-2.16.apk"
+          unzip -p shipped-offline.apk assets/app/index.html > and/android/offline/assets/app/index.html
+          wc -c and/android/offline/assets/app/index.html
           md5sum and/android/offline/assets/app/index.html
           ls -la and/android/offline/assets/app/index.html
 
