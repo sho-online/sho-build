@@ -40,18 +40,17 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel auto
           emulator-boot-timeout: 900
           script: |
-            set -x
             mkdir -p shots
-            adb install -r mushaf.apk || echo "install said no"
-            adb shell pm list packages | grep mushaf || true
-            adb shell am start -W -n com.mushaf.reader/com.mushaf.reader.MainActivity || true
-            for i in 1 2 3 4 5 6; do
-              sleep 10
-              adb exec-out screencap -p > "shots/step-$i.png" || echo "screencap failed"
-              echo "--- step $i ---"
-              adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -2 || true
-            done
-            adb logcat -d | grep -iE "FATAL|AndroidRuntime|mushaf" | tail -60 || true
+            adb install -r mushaf.apk
+            adb shell am start -W -n com.mushaf.reader/com.mushaf.reader.MainActivity
+            sleep 15
+            adb exec-out screencap -p > shots/step-1.png
+            adb shell dumpsys window | grep mCurrentFocus
+            sleep 15
+            adb exec-out screencap -p > shots/step-2.png
+            sleep 15
+            adb exec-out screencap -p > shots/step-3.png
+            adb logcat -d | grep -iE "FATAL|AndroidRuntime|mushaf" | tail -60
             ls -la shots
       - uses: actions/upload-artifact@v4
         if: always()
