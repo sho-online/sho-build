@@ -94,8 +94,16 @@ jobs:
           $deadline = (Get-Date).AddSeconds(240)
           while ((Get-Date) -lt $deadline -and -not (Test-Path 'D:\Sho\sho-app.exe')) { Start-Sleep -Seconds 2 }
           "app_installed=$((Test-Path 'D:\Sho\sho-app.exe'))" | Out-Host
+          # the wizard needs a moment to paint the last page after the files land
+          Start-Sleep -Seconds 8
+          $hashes['04-finish-a'] = Shot '04-finish-a.png'
           Start-Sleep -Seconds 2
           $hashes['04-finish'] = Shot '04-finish.png'
+          # keep whichever finish shot actually differs from the progress page
+          if ($hashes['04-finish'] -eq $hashes['03-progress']) {
+            $hashes.Remove('04-finish'); $hashes['04-finish'] = $hashes['04-finish-a']
+          }
+          $hashes.Remove('04-finish-a')
           $sw.Stop()
           "install_seconds=$([math]::Round($sw.Elapsed.TotalSeconds,1))" | Tee-Object -FilePath numbers-win.txt -Append
           PressEnter $p.Id
