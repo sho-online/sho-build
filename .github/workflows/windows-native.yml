@@ -37,7 +37,7 @@ jobs:
 
       - name: Run the installer through its wizard and screenshot each screen
         working-directory: src
-        shell: pwsh
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
@@ -74,6 +74,18 @@ jobs:
             if ($e) { $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($value); return "path=$value" }
             return 'no edit box'
           }
+          function PressEnter($procId) {
+            $ws = New-Object -ComObject WScript.Shell
+            [void]$ws.AppActivate($procId)
+            Start-Sleep -Milliseconds 400
+            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            return 'pressed ENTER'
+          }
+          function Advance($h, $procId, $pattern) {
+            $r = ClickButton $h $pattern
+            if ($r -like 'none matched*') { return "UIA: $r -> " + (PressEnter $procId) }
+            return $r
+          }
           function WaitWindow($procId, $timeoutSec) {
             $deadline = (Get-Date).AddSeconds($timeoutSec)
             while ((Get-Date) -lt $deadline) {
@@ -91,12 +103,12 @@ jobs:
           Start-Sleep -Seconds 2
           $hashes = [ordered]@{}
           $hashes['01-welcome'] = Shot '01-welcome.png'
-          ClickButton $h 'التالي|Next' | Out-Host
+          Advance $h $p.Id 'التالي|Next' | Out-Host
           Start-Sleep -Seconds 2
           $hashes['02-location'] = Shot '02-location.png'
           SetEdit $h 'C:\Sho' | Out-Host
           Start-Sleep -Milliseconds 700
-          ClickButton $h 'التالي|Next' | Out-Host
+          Advance $h $p.Id 'التالي|Next' | Out-Host
           Start-Sleep -Seconds 3
           # the "you picked C:" warning is a separate dialog owned by the same process
           $dialog = [IntPtr]::Zero
@@ -107,7 +119,7 @@ jobs:
           }
           "warning_dialog=$dialog" | Out-Host
           $hashes['03-warning'] = Shot '03-warning.png'
-          if ($dialog -ne [IntPtr]::Zero) { ClickButton $dialog 'نعم|Yes|موافق|OK' | Out-Host; Start-Sleep -Seconds 2 }
+          if ($dialog -ne [IntPtr]::Zero) { ClickButton $dialog 'نعم|Yes|موافق|OK' | Out-Host; Start-Sleep -Seconds 2 } else { PressEnter $p.Id | Out-Host; Start-Sleep -Seconds 2 }
           $hashes['04-progress'] = Shot '04-progress.png'
           # wait for the finish page: the last page's button is إنهاء/Finish
           $finish = $null
