@@ -85,6 +85,12 @@ def type_text(s):
 
 
 def main():
+    # A stable ANDROID_ID keeps the device code the same between runs, so a
+    # licence issued for it stays valid.
+    adb("root")
+    time.sleep(3)
+    adb("shell", "settings", "put", "secure", "android_id", "0123456789abcdef")
+    print("[id]", adb("shell", "settings", "get", "secure", "android_id").stdout.strip())
     adb("shell", "am", "force-stop", "com.sho.accounts")
     adb("shell", "am", "start", "-W", "-n", "com.sho.accounts/com.sho.app.MainActivity")
     time.sleep(30)
