@@ -47,6 +47,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: The offline page itself
+        run: |
+          # The tree carries the offline assets but not index.html, which is the
+          # page the whole app is. It comes from the frozen v31.46 build, the
+          # same source the online apk uses.
+          git clone --branch v31.46 --depth 1 \
+            https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git web
+          cp web/dist/index.html and/android/offline/assets/app/index.html
+          md5sum and/android/offline/assets/app/index.html
+          ls -la and/android/offline/assets/app/index.html
+
       - name: Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
