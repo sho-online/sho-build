@@ -131,6 +131,44 @@ jobs:
           "final_screens=$($hashes.Count) final_distinct=$final" | Out-Host
           if ($final -ne $hashes.Count) { throw "two captured screens are identical ($final distinct of $($hashes.Count))" }
 
+      - name: Activation gate is the first screen
+        working-directory: src
+        shell: pwsh
+        run: |
+          $app = 'D:\Sho\sho-app.exe'
+          if (-not (Test-Path $app)) { $app = (Get-ChildItem 'D:\Sho' -Filter '*.exe' -Recurse | Select-Object -First 1).FullName }
+          "gate_app=$app" | Tee-Object -FilePath numbers-win.txt -Append
+          $p = Start-Process -FilePath $app -PassThru
+          Start-Sleep -Seconds 8
+          $port = 0
+          foreach ($row in (netstat -ano | Select-String "LISTENING")) {
+            $parts = @(($row.ToString() -split '\s+') | Where-Object { $_ })
+            if ($parts.Count -ge 5 -and $parts[-1] -eq "$($p.Id)") {
+              $cand = [int](($parts[1] -split ':')[-1])
+              if ($cand -gt 1024) { $port = $cand; break }
+            }
+          }
+          "gate_port=$port" | Tee-Object -FilePath numbers-win.txt -Append
+          if ($port -eq 0) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; throw 'could not find the local port the app listens on' }
+          $st = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/state" -TimeoutSec 20
+          "gate_state=$($st.state) gate_device_code=$($st.deviceCode)" | Tee-Object -FilePath numbers-win.txt -Append
+          $page = Invoke-WebRequest -Uri "http://127.0.0.1:$port/" -UseBasicParsing -TimeoutSec 20
+          $hasGate = $page.Content -match 'تفعيل Sho'
+          "gate_first_page_has_activation=$hasGate" | Tee-Object -FilePath numbers-win.txt -Append
+          $apiCode = 0
+          try { Invoke-WebRequest -Uri "http://127.0.0.1:$port/api/bootstrap" -UseBasicParsing -TimeoutSec 10 | Out-Null } catch { $apiCode = [int]$_.Exception.Response.StatusCode }
+          "gate_api_locked_status=$apiCode" | Tee-Object -FilePath numbers-win.txt -Append
+          $act = $null
+          try {
+            $act = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/activate" -Method Post -ContentType 'application/json' -Body '{"phone":"01000000000","code":"AAAAA-AAAAA"}' -TimeoutSec 40
+          } catch { "gate_activate_http_error=$($_.Exception.Message)" | Tee-Object -FilePath numbers-win.txt -Append }
+          if ($act) { "gate_activate_ok=$($act.ok) gate_activate_need=$($act.need) gate_activate_state=$($act.state)" | Tee-Object -FilePath numbers-win.txt -Append }
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          if ($st.state -ne 'no_license') { throw "a clean machine did not open on the activation gate (state=$($st.state))" }
+          if (-not $hasGate) { throw 'the first page served is not the activation gate' }
+          if ($apiCode -ne 402) { throw "the shop API was reachable before activation (status $apiCode)" }
+          if ($act -and $act.need -eq 'no_internet') { throw 'the gate could not reach the licence server from the runner' }
+
       - name: Cold start and RAM
         working-directory: src
         shell: pwsh
