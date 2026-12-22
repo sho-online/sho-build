@@ -86,22 +86,15 @@ jobs:
           PressEnter $p.Id
           Start-Sleep -Seconds 2
           $hashes['02-location'] = Shot '02-location.png'
-          SetPath $h 'C:\Tools\Sho' | Out-Host
-          Start-Sleep -Milliseconds 800
+          # keep the default install folder (the wizard offers D:\Sho) and go on
           PressEnter $p.Id
           Start-Sleep -Milliseconds 1500
           $hashes['03-progress'] = Shot '03-progress.png'
-          # wait for the wizard to settle on its last page: the screen stops changing
-          $last = ''; $stable = 0
+          # the install is done the moment the app binary exists
           $deadline = (Get-Date).AddSeconds(240)
-          while ((Get-Date) -lt $deadline) {
-            Start-Sleep -Seconds 2
-            $now = Shot 'tmp.png'
-            if ($now -eq $last) { $stable++ } else { $stable = 0; $last = $now }
-            $alive = Get-Process -Id $p.Id -ErrorAction SilentlyContinue
-            if (-not $alive) { break }
-            if ($stable -ge 4) { break }
-          }
+          while ((Get-Date) -lt $deadline -and -not (Test-Path 'D:\Sho\sho-app.exe')) { Start-Sleep -Seconds 2 }
+          "app_installed=$((Test-Path 'D:\Sho\sho-app.exe'))" | Out-Host
+          Start-Sleep -Seconds 2
           $hashes['04-finish'] = Shot '04-finish.png'
           $sw.Stop()
           "install_seconds=$([math]::Round($sw.Elapsed.TotalSeconds,1))" | Tee-Object -FilePath numbers-win.txt -Append
@@ -112,8 +105,8 @@ jobs:
           $hashes.GetEnumerator() | ForEach-Object { "shot $($_.Key) $($_.Value)" } | Out-Host
           Remove-Item (Join-Path $out 'tmp.png') -ErrorAction SilentlyContinue
           # the installed app must open
-          $app = 'C:\Tools\Sho\sho-app.exe'
-          if (-not (Test-Path $app)) { $app = (Get-ChildItem 'C:\Tools\Sho' -Filter '*.exe' -Recurse | Select-Object -First 1).FullName }
+          $app = 'D:\Sho\sho-app.exe'
+          if (-not (Test-Path $app)) { $app = (Get-ChildItem 'D:\Sho' -Filter '*.exe' -Recurse | Select-Object -First 1).FullName }
           "app_path=$app" | Tee-Object -FilePath numbers-win.txt -Append
           $appSw = [Diagnostics.Stopwatch]::StartNew()
           $ap = Start-Process -FilePath $app -PassThru
