@@ -41,10 +41,9 @@ jobs:
             mkdir -p shots
             adb logcat -c || true
             adb install -r mushaf.apk
-            PKG=$($ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging mushaf.apk | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
-            echo "PKG=$PKG"
+            PKG=com.mushaf.reader
             adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-            sleep 20
+            sleep 35
             adb exec-out screencap -p > shots/01-open.png
             adb logcat -d | grep -iE "FATAL|AndroidRuntime|$PKG" | tail -40 || true
             # a few taps and swipes, keeping each screen
