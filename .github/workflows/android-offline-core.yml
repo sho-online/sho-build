@@ -57,7 +57,7 @@ jobs:
             "https://github.com/sho-online/sho-downloads/releases/download/android-2.16/Sho-Android-offline-2.16.apk"
           rm -rf and/android/offline/assets/app
           mkdir -p and/android/offline/assets
-          (cd and/android/offline/assets && unzip -q ../../shipped-offline.apk 'assets/app/*' && mv assets/app app && rmdir assets)
+          (cd and/android/offline/assets && unzip -q "$GITHUB_WORKSPACE/shipped-offline.apk" 'assets/app/*' && mv assets/app app && rmdir assets)
           ls and/android/offline/assets/app | head
           md5sum and/android/offline/assets/app/sql-wasm.wasm and/android/offline/assets/app/index.html
 
