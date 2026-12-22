@@ -86,7 +86,7 @@ def type_text(s):
 def main():
     adb("shell", "am", "force-stop", "com.sho.accounts")
     adb("shell", "am", "start", "-W", "-n", "com.sho.accounts/com.sho.app.MainActivity")
-    time.sleep(10)
+    time.sleep(30)
     shot("01-start")
     show("start")
 
