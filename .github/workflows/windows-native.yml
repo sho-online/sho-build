@@ -92,7 +92,8 @@ jobs:
           $progressShot = $null
           $pdeadline = (Get-Date).AddSeconds(60)
           while ((Get-Date) -lt $pdeadline -and -not $progressShot) {
-            Start-Sleep -Milliseconds 1200
+            # a fast runner can finish the copy in about a second, so look often
+            Start-Sleep -Milliseconds 250
             $cand = Shot '03-progress.png'
             if ($cand -ne $hashes['02-location']) { $progressShot = $cand }
           }
@@ -325,7 +326,14 @@ jobs:
         run: |
           # the licence marker is per machine; use the installed data folder so this
           # instance reuses the activation the app already has
-          $env:SHO_DATA_DIR = "D:\Sho\sho-data"
+          # start from a copy of the installed data folder: the licence marker is
+          # per machine but the fingerprint cache travels with the folder, so this
+          # instance keeps the activation the installed app already has
+          if (Test-Path "D:\Sho\sho-data") {
+            Remove-Item "$PWD\bench" -Recurse -Force -ErrorAction SilentlyContinue
+            Copy-Item "D:\Sho\sho-data" "$PWD\bench" -Recurse -Force
+          }
+          $env:SHO_DATA_DIR = "$PWD\bench"
           New-Item -ItemType Directory -Force -Path bench | Out-Null
           $srv = Start-Process -FilePath "target\release\sho-serve.exe" -ArgumentList "--port","8751" -PassThru -RedirectStandardOutput "bench.log"
           Start-Sleep -Seconds 2
