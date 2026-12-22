@@ -94,6 +94,20 @@ def main():
     # activation gate: phone + code, then the button (coordinates are the ones
     # in the 320x640 emulator screenshots)
     code = os.environ.get("SHO_CODE", "").strip()
+    url = os.environ.get("SHO_CODE_URL", "").strip()
+    if not code and url:
+        # the code is issued while this device is running, so wait for it here
+        import urllib.request
+        for _ in range(40):
+            try:
+                got = urllib.request.urlopen(url + "?t=" + str(int(time.time())), timeout=10).read().decode().strip()
+                if got and got.lower() != "none" and "-" in got:
+                    code = got
+                    print("[code] got one")
+                    break
+            except Exception as e:
+                print("[code] not yet:", e)
+            time.sleep(10)
     if code:
         adb("shell", "input", "tap", "160", "405")
         type_text("01000000001")
