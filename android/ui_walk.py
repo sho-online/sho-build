@@ -293,7 +293,8 @@ def main():
     type_text("Eslam")
     tab()
     type_text("ShoTest")
-    tab(2)
+    # three Tabs: shop phone, shop address, then the phone field itself
+    tab(3)
     type_text(ACTIVATION_PHONE)
     tab()
     type_text("sho12345")
