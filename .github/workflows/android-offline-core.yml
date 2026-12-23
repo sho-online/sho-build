@@ -20,6 +20,9 @@ on:
       android_branch:
         description: sho-source branch holding the Android tree
         default: android-core-wire
+      phone:
+        description: the phone the trial licence is registered under
+        default: '01234567890'
   push:
     branches: [main]
     paths: ['.github/workflows/android-offline-core.yml']
@@ -159,6 +162,7 @@ jobs:
           SHO_GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHO_REPO: sho-online/sho-build
           SHO_WAIT_MIN: '45'
+          SHO_PHONE: ${{ github.event.inputs.phone || '01234567890' }}
         with:
           api-level: 30
           arch: x86_64
