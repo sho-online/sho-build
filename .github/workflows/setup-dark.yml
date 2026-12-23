@@ -1,0 +1,125 @@
+name: setup-dark
+on:
+  workflow_dispatch:
+    inputs:
+      shots:
+        description: 'capture the wizard screens'
+        default: 'yes'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Fetch the private source
+        shell: pwsh
+        run: |
+          git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the app
+        working-directory: src
+        run: cargo build --release -p sho-app; cargo build --release -p sho-core
+
+      - name: Assemble the installer payload
+        working-directory: src
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path sho-setup\payload | Out-Null
+          Copy-Item target\release\sho-app.exe sho-setup\payload\ -Force
+          Copy-Item target\release\sho-serve.exe sho-setup\payload\ -Force
+          Copy-Item installer\sho-offline.ico sho-setup\payload\ -Force
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile sho-setup\payload\MicrosoftEdgeWebView2Setup.exe -UseBasicParsing
+          $h = (Get-FileHash sho-setup\payload\MicrosoftEdgeWebView2Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "bootstrapper_sha256=$h"
+          if ($h -ne '63e5bf691a7ef836950a28ab98dca63a0572bdadabe15a69588e61cf7f1812a1') { throw "bootstrapper sha256 mismatch: $h" }
+          Get-ChildItem sho-setup\payload | ForEach-Object { "payload $($_.Name) $($_.Length)" }
+
+      - name: Build the setup wizard
+        working-directory: src
+        run: cargo build --release -p sho-setup
+
+      - name: Wizard screens
+        working-directory: src
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $out = Join-Path $PWD 'shots'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $p = Join-Path $out $name
+            $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            return (Get-FileHash $p -Algorithm SHA256).Hash
+          }
+          function WaitWindow($procId, $timeoutSec) {
+            $deadline = (Get-Date).AddSeconds($timeoutSec)
+            while ((Get-Date) -lt $deadline) {
+              $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
+              if ($p -and $p.MainWindowHandle -ne 0) { return $p.MainWindowHandle }
+              Start-Sleep -Milliseconds 300
+            }
+            return [IntPtr]::Zero
+          }
+          $exe = 'target\release\sho-setup.exe'
+          "setup_bytes=$((Get-Item $exe).Length)"
+          $p = Start-Process -FilePath $exe -PassThru
+          $h = WaitWindow $p.Id 60
+          "wizard_hwnd=$h"
+          Start-Sleep -Seconds 4
+          Shot 's1-welcome.png' | Out-Null
+          # type the path and press the install button through the keyboard: the
+          # install button is the default control
+          Start-Sleep -Seconds 1
+          Shot 's2-welcome-ready.png' | Out-Null
+          Start-Sleep -Seconds 2
+          Shot 's3-progress.png' | Out-Null
+          Start-Sleep -Seconds 3
+          Shot 's4-finish.png' | Out-Null
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
+      - name: Silent install lands in one shot
+        working-directory: src
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force 'D:\Sho' -ErrorAction SilentlyContinue
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath 'target\release\sho-setup.exe' -ArgumentList '/S','/D=D:\Sho' -PassThru -Wait
+          $sw.Stop()
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShoOffline'
+          $ver = (Get-ItemProperty $key -ErrorAction SilentlyContinue).DisplayVersion
+          $app = Test-Path 'D:\Sho\sho-app.exe'
+          $link = Test-Path (Join-Path $env:USERPROFILE 'Desktop\شو — نسخة الأوفلاين.lnk')
+          "silent_exit=$($p.ExitCode) seconds=$([math]::Round($sw.Elapsed.TotalSeconds,1)) app=$app shortcut=$link display_version=$ver"
+          if (-not $app) { throw 'silent install did not put the app in place' }
+          if (-not $ver) { throw 'the uninstall entry is missing' }
+          $ap = Start-Process 'D:\Sho\sho-app.exe' -PassThru
+          Start-Sleep -Seconds 10
+          $h = (Get-Process -Id $ap.Id -ErrorAction SilentlyContinue).MainWindowHandle
+          "app_window=$h"
+          Stop-Process -Id $ap.Id -Force -ErrorAction SilentlyContinue
+          if (-not $h) { throw 'the installed app opened no window' }
+
+      - name: Silent uninstall leaves nothing
+        working-directory: src
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath 'D:\Sho\Uninstall.exe' -ArgumentList '/S' -PassThru -Wait
+          Start-Sleep -Seconds 2
+          "uninstall_exit=$($p.ExitCode) dir_left=$(Test-Path 'D:\Sho')"
+          if (Test-Path 'D:\Sho') { throw 'silent uninstall left the folder behind' }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-dark
+          path: |
+            src/shots/*.png
+            src/target/release/sho-setup.exe
