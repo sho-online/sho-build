@@ -70,7 +70,8 @@ def dump():
             m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", b)
             if m:
                 x1, y1, x2, y2 = map(int, m.groups())
-                nodes.append({"text": t or d, "cls": cls, "x": (x1 + x2) // 2, "y": (y1 + y2) // 2})
+                nodes.append({"text": t or d, "cls": cls, "x": (x1 + x2) // 2, "y": (y1 + y2) // 2,
+                              "x1": x1, "y1": y1, "x2": x2, "y2": y2})
     return nodes
 
 
@@ -98,25 +99,57 @@ def tap_frac(fx, fy):
     time.sleep(0.8)
 
 
+def window_bounds():
+    """The window the Activity is drawing in, and the display it sits on.
+    If mAppBounds is narrower than the display, a gap on screen is the window,
+    not the page."""
+    out = adb("shell", "dumpsys", "window").stdout
+    app = re.findall(r"mAppBounds=Rect\((\d+), (\d+) - (\d+), (\d+)\)", out)
+    bounds = re.findall(r"mBounds=Rect\((\d+), (\d+) - (\d+), (\d+)\)", out)
+    return app, bounds
+
+
+def layout_report(label, nodes):
+    w, h = screen_size()
+    app, bounds = window_bounds()
+    print(f"[window] {label}: display={w}x{h} mAppBounds={app[:2]} mBounds={bounds[:2]}")
+    if nodes and w:
+        widest = max(nodes, key=lambda n: n["x2"])
+        over = [n for n in nodes if n["x2"] > w + 1]
+        print(f"[edges] {label}: display_width={w} widest_right_edge={widest['x2']} "
+              f"({widest['text'][:40]!r}) elements_past_right_edge={len(over)}")
+        for n in over[:5]:
+            print(f"[edges] {label}: PAST EDGE x2={n['x2']} text={n['text'][:50]!r}")
+        left = min(n["x1"] for n in nodes)
+        print(f"[edges] {label}: leftmost_edge={left} rightmost_edge={widest['x2']} "
+              f"covered={widest['x2'] - left}px of {w}px")
+
+
 def show(label):
     nodes = dump()
     print(f"[screen] {label}: " + " | ".join(n["text"] for n in nodes)[:900])
-    w = screen_width()
-    if w and nodes:
-        right = max(n["x"] for n in nodes)
-        print(f"[layout] {label}: screen_width={w} widest_node_centre={right} overflow={'yes' if right > w else 'no'}")
+    layout_report(label, nodes)
     return nodes
 
 
-def tap_text(label, exact=False):
-    for n in dump():
-        if (n["text"] == label) if exact else (label in n["text"]):
-            adb("shell", "input", "tap", str(n["x"]), str(n["y"]))
-            print(f"[tap] {label}")
-            time.sleep(1.2)
-            return True
-    print(f"[tap] NOT FOUND: {label}")
-    return False
+def tap_text(label, exact=False, bottom=False):
+    """Tap the element whose text matches, then re-dump and say whether the
+    screen changed. bottom=True takes the lowest match, which is the tab bar
+    rather than a same-named item inside an open drawer."""
+    before = dump()
+    hits = [n for n in before if ((n["text"] == label) if exact else (label in n["text"]))]
+    if not hits:
+        print(f"[tap] NOT FOUND: {label}")
+        return False
+    n = max(hits, key=lambda h: h["y"]) if bottom else hits[0]
+    adb("shell", "input", "tap", str(n["x"]), str(n["y"]))
+    print(f"[tap] {label} at {n['x']},{n['y']} (y1={n['y1']} y2={n['y2']})")
+    time.sleep(2.0)
+    after = dump()
+    a = " ".join(x["text"] for x in before)[:400]
+    b = " ".join(x["text"] for x in after)[:400]
+    print(f"[tap] {label}: screen changed={'yes' if a != b else 'NO'}")
+    return True
 
 
 def tap_class(cls, index=0):
@@ -348,8 +381,15 @@ def main():
     shot("09-phone-size")
     show("phone size")
 
+    # A drawer left open from an earlier stray tap swallows the tab taps: every
+    # label also exists inside it. Close it first, then tap the tab bar itself.
+    for _ in range(2):
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(1.5)
+    shot("08-closed")
+    show("drawer closed")
     for i, label in enumerate(("المبيعات", "المخزن", "الديون", "التقارير", "الخزنة", "الإعدادات", "الرئيسية")):
-        if tap_text(label):
+        if tap_text(label, bottom=True):
             time.sleep(3)
             shot(f"1{i}-{label}")
             show(label)
