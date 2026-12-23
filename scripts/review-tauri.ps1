@@ -85,6 +85,7 @@ if (-not $w) { Say 'interactive_window=not_found' } else {
   }
   if ($painted) {
     Say "frame_changed_ms=$painted"
+    Say "paint_from_launch_ms=$($swW.ElapsedMilliseconds + $painted)"
     Shot-Full '02-painted' | Out-Null
     Dump-Uia $hwnd '02-painted' | Out-Null
   } else { Say 'frame_never_changed_within_s=25' }
