@@ -58,29 +58,19 @@ if (-not $w) { Say 'interactive_window=not_found' } else {
   $swW.Stop()
   $hwnd = $w.Handle
   Say "window_shown_ms=$($swW.ElapsedMilliseconds) title='$($w.Title)' hwnd=$hwnd"
-  Shot-Full '01-window-shown' | Out-Null
+  $first = Shot-Full '01-window-shown'
   $sw2 = [System.Diagnostics.Stopwatch]::StartNew()
-  $firstPaint = $null; $firstDark = $null; $whiteSeen = $false; $whiteLast = $null
-  while ($sw2.Elapsed.TotalSeconds -lt 20) {
-    $m = Measure-Frame $hwnd
-    if ($m) {
-      $t = [int]$sw2.ElapsedMilliseconds
-      Say "frame t=${t}ms uniq=$($m.Uniq) mean=$($m.Mean)"
-      if ($m.Mean -gt 200) { $whiteSeen = $true; $whiteLast = $t }
-      if ($m.Uniq -gt 3 -and -not $firstPaint) {
-        $firstPaint = $t
-        Shot-Full '02-first-paint' | Out-Null
-        Dump-Uia $hwnd '02-first-paint' | Out-Null
-      }
-      if ($m.Uniq -gt 12 -and $m.Mean -lt 130 -and -not $firstDark) {
-        $firstDark = $t
-        Shot-Full '03-first-dark-content' | Out-Null
-      }
+  $painted = $null
+  for ($i = 1; $i -le 16; $i++) {
+    Start-Sleep -Milliseconds 700
+    $h = Shot-Full ("paint-{0:d2}" -f $i)
+    if ($h -ne $first -and -not $painted) {
+      $painted = [int]$sw2.ElapsedMilliseconds
+      Say "frame_changed_ms=$painted"
+      break
     }
-    if ($firstDark -and $t -gt ($firstDark + 2000)) { break }
-    Start-Sleep -Milliseconds 400
   }
-  Say "first_non_uniform_ms=$firstPaint first_dark_content_ms=$firstDark white_seen=$whiteSeen white_last_ms=$whiteLast"
+  if (-not $painted) { Say 'frame_never_changed_within_s=12' }
   Start-Sleep -Seconds 2
   Shot-Full '04-wizard-settled' | Out-Null
   Dump-Uia $hwnd '04-wizard-settled' | Out-Null
