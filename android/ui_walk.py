@@ -305,6 +305,16 @@ def main():
     shot("06-after-setup")
     show("after setup")
 
+    # The gate and the setup form are tapped by their place on the small
+    # emulator screen; the app's own screens are laid out for a phone, and on a
+    # 320x640 screen the page overflows sideways so element centres fall outside
+    # the viewport and taps miss. Switch to a real phone size before walking.
+    adb("shell", "wm", "size", "1080x1920")
+    adb("shell", "wm", "density", "420")
+    time.sleep(4)
+    shot("09-phone-size")
+    show("phone size")
+
     for i, label in enumerate(("المبيعات", "المخزن", "الديون", "التقارير", "الخزنة", "الإعدادات", "الرئيسية")):
         if tap_text(label):
             time.sleep(3)
