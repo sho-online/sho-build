@@ -1,0 +1,67 @@
+name: installer-review
+# A real Windows run of the two installers that ship on Friday: the Sho offline
+# setup and the gym setup. Screenshots and a line-by-line report come back as
+# artifacts. Triggered by any push to this branch, so a fix to a script reruns it.
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  sho-offline:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the private source for the newest installer
+        shell: pwsh
+        run: |
+          git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+          Get-ChildItem src\out-installer | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize
+
+      - name: Review the Sho offline installer
+        shell: pwsh
+        run: ./scripts/review-sho.ps1
+
+      - name: Keep the report visible in the log
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path review-out\sho\review-report.txt) { Get-Content review-out\sho\review-report.txt } else { "no report" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-sho
+          path: review-out/sho/
+          if-no-files-found: warn
+
+  gym:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the gym installer from its public release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path gym | Out-Null
+          curl.exe -sSL -o gym\GymFit-Setup.exe https://github.com/sho-online/gym-fit-downloads/releases/download/v1.0.30/GymFit-Setup.exe
+          "downloaded_bytes=$((Get-Item gym\GymFit-Setup.exe).Length)"
+
+      - name: Review the gym installer
+        shell: pwsh
+        run: ./scripts/review-gym.ps1
+
+      - name: Keep the report visible in the log
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path review-out\gym\review-report.txt) { Get-Content review-out\gym\review-report.txt } else { "no report" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-gym
+          path: review-out/gym/
+          if-no-files-found: warn
