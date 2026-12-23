@@ -28,17 +28,62 @@ $preShort = Get-Shortcuts 'شو'
 Say "pre_shortcuts=$(@($preShort).Count)"
 Say "pre_uninstall_keys=$(@(Get-UninstallKeys 'ShoOffline').Count)"
 
-Say '== interactive screens'
+Say '== interactive screens and how long the first paint takes'
+function Measure-Frame($hwnd) {
+  $r = New-Object Win+RECT
+  if (-not [Win]::GetWindowRect($hwnd, [ref]$r)) { return $null }
+  $x = [Math]::Max(0, $r.Left); $y = [Math]::Max(0, $r.Top)
+  $w = [Math]::Min($r.Right - $r.Left, 1920 - $x); $h = [Math]::Min($r.Bottom - $r.Top, 1080 - $y)
+  if ($w -lt 40 -or $h -lt 40) { return $null }
+  $bmp = New-Object System.Drawing.Bitmap $w, $h
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen((New-Object System.Drawing.Point $x, $y), [System.Drawing.Point]::Empty, (New-Object System.Drawing.Size $w, $h))
+  $uniq = @{}
+  $sum = 0.0; $n = 0
+  for ($gx = 4; $gx -lt $w; $gx += [Math]::Max(1, [int]($w / 40))) {
+    for ($gy = 4; $gy -lt $h; $gy += [Math]::Max(1, [int]($h / 30))) {
+      $c = $bmp.GetPixel($gx, $gy)
+      $uniq["$($c.R),$($c.G),$($c.B)"] = 1
+      $sum += ($c.R + $c.G + $c.B) / 3.0; $n++
+    }
+  }
+  $g.Dispose(); $bmp.Dispose()
+  return [pscustomobject]@{ Uniq = $uniq.Count; Mean = [Math]::Round($sum / [Math]::Max(1, $n), 1) }
+}
+
+$swW = [System.Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process -FilePath $f.FullName -PassThru
 $w = Wait-Window $p.Id 60 'تسطيب شو'
 if (-not $w) { Say 'interactive_window=not_found' } else {
+  $swW.Stop()
   $hwnd = $w.Handle
-  Say "interactive_window_found hwnd=$hwnd title='$($w.Title)'"
-  Start-Sleep -Seconds 3
-  Shot-Full '01-screens-3s' | Out-Null
-  Dump-Uia $hwnd '01-screens-3s' | Out-Null
-  Start-Sleep -Seconds 5
-  Shot-Full '02-screens-8s' | Out-Null
+  Say "window_shown_ms=$($swW.ElapsedMilliseconds) title='$($w.Title)' hwnd=$hwnd"
+  Shot-Full '01-window-shown' | Out-Null
+  $sw2 = [System.Diagnostics.Stopwatch]::StartNew()
+  $firstPaint = $null; $firstDark = $null; $whiteSeen = $false; $whiteLast = $null
+  while ($sw2.Elapsed.TotalSeconds -lt 20) {
+    $m = Measure-Frame $hwnd
+    if ($m) {
+      $t = [int]$sw2.ElapsedMilliseconds
+      Say "frame t=${t}ms uniq=$($m.Uniq) mean=$($m.Mean)"
+      if ($m.Mean -gt 200) { $whiteSeen = $true; $whiteLast = $t }
+      if ($m.Uniq -gt 3 -and -not $firstPaint) {
+        $firstPaint = $t
+        Shot-Full '02-first-paint' | Out-Null
+        Dump-Uia $hwnd '02-first-paint' | Out-Null
+      }
+      if ($m.Uniq -gt 12 -and $m.Mean -lt 130 -and -not $firstDark) {
+        $firstDark = $t
+        Shot-Full '03-first-dark-content' | Out-Null
+      }
+    }
+    if ($firstDark -and $t -gt ($firstDark + 2000)) { break }
+    Start-Sleep -Milliseconds 400
+  }
+  Say "first_non_uniform_ms=$firstPaint first_dark_content_ms=$firstDark white_seen=$whiteSeen white_last_ms=$whiteLast"
+  Start-Sleep -Seconds 2
+  Shot-Full '04-wizard-settled' | Out-Null
+  Dump-Uia $hwnd '04-wizard-settled' | Out-Null
   Say 'interactive_screens=captured'
 }
 try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch { }
