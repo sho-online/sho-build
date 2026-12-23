@@ -33,6 +33,15 @@ jobs:
           Copy-Item gym-setup\icons\icon.ico gym-setup\payload\ -Force
           Get-ChildItem gym-setup\payload | Select-Object Name, Length
 
+      - name: WebView2 bootstrapper into the setup
+        working-directory: src
+        shell: pwsh
+        run: |
+          # the setup carries the Evergreen bootstrapper (about 1.9 MB) so a
+          # clean Windows machine gets the runtime during install
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "gym-setup\payload\MicrosoftEdgeWebView2Setup.exe"
+          Get-Item "gym-setup\payload\MicrosoftEdgeWebView2Setup.exe" | Select-Object Name, Length
+
       - name: Build the setup exe
         working-directory: src
         run: |
@@ -78,6 +87,9 @@ jobs:
           "desktop_lnk=$(Test-Path "$env:USERPROFILE\Desktop\GYM FIT.lnk")" | Tee-Object -FilePath out-gym\numbers.txt -Append
           "start_lnk=$(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\SHO\GYM FIT.lnk")" | Tee-Object -FilePath out-gym\numbers.txt -Append
           reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\GymFit" 2>&1 | Out-Null
+          $wv = (Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
+          "webview2_runtime=$wv" | Tee-Object -FilePath out-gym\numbers.txt -Append
+          "setup_mb=$([math]::Round((Get-Item out-gym\Gym-Fit-Setup.exe).Length/1MB,2))" | Tee-Object -FilePath out-gym\numbers.txt -Append
           "reg_ok=$($LASTEXITCODE -eq 0)" | Tee-Object -FilePath out-gym\numbers.txt -Append
           Get-Content "$env:TEMP\gym-setup.log" -ErrorAction SilentlyContinue | Write-Host
           exit 0
