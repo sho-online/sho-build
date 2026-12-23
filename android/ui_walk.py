@@ -75,8 +75,10 @@ def dump():
 
 
 def screen_width():
+    # "Physical size: 320x640" and "Override size: 1080x2340" can both be printed;
+    # the override is the one the app is laid out on, so prefer it.
     out = adb("shell", "wm", "size").stdout
-    m = re.search(r"(\d+)x(\d+)", out)
+    m = re.search(r"Override size:\s*(\d+)x(\d+)", out) or re.search(r"(\d+)x(\d+)", out)
     return int(m.group(1)) if m else 0
 
 
@@ -321,9 +323,13 @@ def main():
     # emulator screen; the app's own screens are laid out for a phone, and on a
     # 320x640 screen the page overflows sideways so element centres fall outside
     # the viewport and taps miss. Switch to a real phone size before walking.
-    adb("shell", "wm", "size", "1080x1920")
+    # No wm size override: on this AVD it produced a 640x1280 framebuffer that is not a
+    # phone at all. The runner boots a real phone profile instead (1080px wide), and the
+    # density alone decides the dp width: 1080px at 480dpi = 360dp.
     adb("shell", "wm", "density", DPI)
-    time.sleep(4)
+    time.sleep(6)
+    print("[display] wm size:", adb("shell", "wm", "size").stdout.strip().replace("\n", " | "))
+    print("[display] wm density:", adb("shell", "wm", "density").stdout.strip().replace("\n", " | "))
     shot("09-phone-size")
     show("phone size")
 

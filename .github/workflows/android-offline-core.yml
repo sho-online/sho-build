@@ -170,6 +170,10 @@ jobs:
           api-level: 30
           arch: x86_64
           target: google_apis
+          # a real phone screen: 1080px wide. The default AVD is 320x640, which is not a
+          # phone anyone owns and cannot be overridden at runtime reliably (wm size gave a
+          # 640x1280 framebuffer). Density then sets the dp width: 480dpi = 360dp.
+          profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel auto
           emulator-boot-timeout: 900
