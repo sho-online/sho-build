@@ -344,6 +344,11 @@ jobs:
           @("web_cold_start_ms=$firstMs", "web_title=$title", "web_ram_all_chrome_mb=$([math]::Round($ram,1))") | Tee-Object -FilePath numbers-web.txt
           Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 
+      - name: Wizard geometry from the page itself
+        if: always()
+        shell: pwsh
+        run: if (Test-Path "$env:TEMP\sho-wizard.log") { Get-Content "$env:TEMP\sho-wizard.log" } else { "no wizard log" }
+
       - name: Install on a machine with WebView2 removed
         working-directory: src
         shell: pwsh
