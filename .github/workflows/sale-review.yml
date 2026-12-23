@@ -6,6 +6,9 @@ on:
     paths: ['sale-trigger/**']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   sale:
     runs-on: windows-latest

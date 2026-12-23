@@ -66,18 +66,26 @@ if (-not $st -or -not $st.deviceCode) { Say 'NO_DEVICE_CODE'; Say 'DONE'; exit 4
 Say "gate_state=$($st.state) device=$($st.deviceCode)"
 
 Say "== publish the device code and wait for a real activation code"
-Invoke-RestMethod -Uri $Ntfy -Method Post -Body "device $($st.deviceCode)" -TimeoutSec 20 | Out-Null
+New-Item -ItemType Directory -Force -Path handoff | Out-Null
+Set-Content -Path handoff/device.txt -Value $st.deviceCode -Encoding UTF8
+git add handoff/device.txt
+git -c user.email=ci@sho.local -c user.name=sho-ci commit -q -m "handoff: device code" 2>$null
+git pull --rebase -q origin review/installers 2>$null
+git push -q origin HEAD:review/installers 2>$null
+Say "device_code_committed=$($st.deviceCode)"
+
 $line = $null
 $deadline = (Get-Date).AddMinutes(14)
 while ((Get-Date) -lt $deadline) {
   Start-Sleep -Seconds 15
   try {
-    $raw = (Invoke-WebRequest -Uri "$Ntfy/json?poll=1&since=30m" -UseBasicParsing -TimeoutSec 20).Content
-    foreach ($l in ($raw -split "`n")) {
-      $t = $l.Trim()
-      if (-not $t) { continue }
-      try { $o = $t | ConvertFrom-Json } catch { continue }
-      if ($o.message -and ("$($o.message)".Trim() -match '^code\s+')) { $line = "$($o.message)".Trim(); break }
+    git fetch -q origin review/installers 2>$null
+    $raw = git show origin/review/installers:handoff/code.txt 2>$null
+    if ($raw) {
+      foreach ($l in ($raw -split "`n")) {
+        $t = $l.Trim()
+        if ($t -match '^code\s+') { $line = $t; break }
+      }
     }
   } catch { }
   if ($line) { break }
