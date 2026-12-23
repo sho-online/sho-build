@@ -68,7 +68,8 @@ Say "gate_state=$($st.state) device=$($st.deviceCode)"
 Say "== publish the device code and wait for a real activation code"
 New-Item -ItemType Directory -Force -Path handoff | Out-Null
 Set-Content -Path handoff/device.txt -Value $st.deviceCode -Encoding UTF8
-git add handoff/device.txt
+Set-Content -Path handoff/code.txt -Value "pending $($st.deviceCode)" -Encoding UTF8
+git add handoff/device.txt handoff/code.txt
 git -c user.email=ci@sho.local -c user.name=sho-ci commit -q -m "handoff: device code" 2>$null
 git pull --rebase -q origin review/installers 2>$null
 git push -q origin HEAD:review/installers 2>$null
