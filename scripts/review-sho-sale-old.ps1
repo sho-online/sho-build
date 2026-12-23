@@ -122,6 +122,15 @@ function PostJson([string]$path, $obj, $sess) {
 
 $sess = New-Object Microsoft.PowerShell.Commands.WebRequestSession
 
+Say "== update channel configuration on disk"
+$cfgDir = Join-Path $env:LOCALAPPDATA 'Programs\Sho Offline'
+foreach ($cf in @('Sho\sho.config.json','sho.config.json')) {
+  $p2 = Join-Path $cfgDir $cf
+  if (Test-Path $p2) { Say "config $cf = $((Get-Content $p2 -Raw).Trim())" }
+}
+$vj = Join-Path $cfgDir 'Sho\app\dist\version.json'
+if (Test-Path $vj) { Say "version_json=$((Get-Content $vj -Raw).Trim())" }
+
 Say "== read the setup contract out of the installed app"
 $appDir = Join-Path $env:LOCALAPPDATA 'Programs\Sho Offline'
 $wjs = Get-ChildItem -Path $appDir -Recurse -Filter 'worker.js' -ErrorAction SilentlyContinue | Select-Object -First 1
