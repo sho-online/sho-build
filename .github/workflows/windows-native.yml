@@ -388,6 +388,41 @@ jobs:
           Stop-Process -Id $srv.Id -Force
           @("insert_1000_ms=$t1000","insert_next_9000_ms=$t10000","state_with_10000_ms=$stateMs") | Tee-Object -FilePath numbers-win.txt -Append
 
+      - name: Install on a machine with WebView2 removed
+        working-directory: src
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $root = 'C:\Program Files (x86)\Microsoft\EdgeWebView\Application'
+          $before = (Test-Path $root)
+          if ($before) {
+            Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+              $s = Join-Path $_.FullName 'Installer\setup.exe'
+              if (Test-Path $s) { & $s --uninstall --msedgewebview2 --system-level --force-uninstall 2>&1 | Out-Null }
+            }
+            Start-Sleep -Seconds 8
+          }
+          $key64 = 'HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $key32 = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $pv = (Get-ItemProperty $key32 -ErrorAction SilentlyContinue).pv
+          if (-not $pv) { $pv = (Get-ItemProperty $key64 -ErrorAction SilentlyContinue).pv }
+          "wv2_before=$before wv2_after_removal=$pv" | Tee-Object -FilePath numbers-win.txt -Append
+          Remove-Item -Recurse -Force 'D:\Sho' -ErrorAction SilentlyContinue
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath 'installer\Sho-Offline-Setup.exe' -ArgumentList '/S' -PassThru -Wait
+          $sw.Stop()
+          $pv = (Get-ItemProperty $key32 -ErrorAction SilentlyContinue).pv
+          if (-not $pv) { $pv = (Get-ItemProperty $key64 -ErrorAction SilentlyContinue).pv }
+          "silent_exit=$($p.ExitCode) silent_seconds=$([math]::Round($sw.Elapsed.TotalSeconds,1)) wv2_after_install=$pv app_placed=$((Test-Path 'D:\Sho\sho-app.exe'))" | Tee-Object -FilePath numbers-win.txt -Append
+          if (-not (Test-Path 'D:\Sho\sho-app.exe')) { throw 'silent install did not place the app' }
+          if (-not $pv) { throw 'WebView2 was still missing after the installer ran' }
+          $ap = Start-Process 'D:\Sho\sho-app.exe' -PassThru
+          Start-Sleep -Seconds 12
+          $h = (Get-Process -Id $ap.Id -ErrorAction SilentlyContinue).MainWindowHandle
+          "no_wv2_app_window=$h" | Tee-Object -FilePath numbers-win.txt -Append
+          Stop-Process -Id $ap.Id -Force -ErrorAction SilentlyContinue
+          if (-not $h) { throw 'the app opened no window after the installer fixed WebView2' }
+
       - name: Publish results to the private branch
         working-directory: src
         shell: pwsh
