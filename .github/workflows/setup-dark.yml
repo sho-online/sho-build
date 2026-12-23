@@ -90,6 +90,7 @@ jobs:
         working-directory: src
         shell: pwsh
         run: |
+          Get-Process sho-setup,sho-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force 'D:\Sho' -ErrorAction SilentlyContinue
           $sw = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process -FilePath 'target\release\sho-setup.exe' -ArgumentList '/S','/D=D:\Sho' -PassThru -Wait
