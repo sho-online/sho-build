@@ -28,6 +28,17 @@ jobs:
       - name: Install NSIS
         run: choco install nsis -y --no-progress
 
+      - name: Fetch the WebView2 bootstrapper
+        working-directory: src
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile installer\MicrosoftEdgeWebView2Setup.exe -UseBasicParsing
+          $h = (Get-FileHash installer\MicrosoftEdgeWebView2Setup.exe -Algorithm SHA256).Hash.ToLower()
+          $n = (Get-Item installer\MicrosoftEdgeWebView2Setup.exe).Length
+          "bootstrapper_bytes=$n"
+          "bootstrapper_sha256=$h"
+          if ($h -ne '63e5bf691a7ef836950a28ab98dca63a0572bdadabe15a69588e61cf7f1812a1') { throw "bootstrapper sha256 mismatch: $h" }
+
       - name: Build the installer
         working-directory: src
         shell: pwsh
