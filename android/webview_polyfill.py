@@ -43,12 +43,16 @@ POLYFILL = MARK + r"""
 
 def inject(app_dir):
     changed = []
-    worker = os.path.join(app_dir, "worker.mjs")
-    if os.path.exists(worker):
+    # the worker is worker.mjs in the Android tree and worker.js in the v31.x
+    # offline tree; both need the polyfill because both call crypto.randomUUID
+    for name in ("worker.mjs", "worker.js"):
+        worker = os.path.join(app_dir, name)
+        if not os.path.exists(worker):
+            continue
         src = open(worker, encoding="utf-8").read()
         if MARK not in src:
             open(worker, "w", encoding="utf-8").write(POLYFILL + src)
-            changed.append(("worker.mjs", len(src), os.path.getsize(worker)))
+            changed.append((name, len(src), os.path.getsize(worker)))
     index = os.path.join(app_dir, "index.html")
     if os.path.exists(index):
         src = open(index, encoding="utf-8").read()

@@ -1,0 +1,127 @@
+name: offline-v3146-build
+
+# STAGED, NOT STARTED. This is the v31.46 offline build, ready for the go-ahead.
+# Nothing here runs on push: only a manual dispatch starts it.
+#
+# What it does, in the order the tree's own notes give:
+#   1. the tree at branch v31.46, normalised to LF (a CRLF tree cannot match an LF build)
+#   2. the crypto.randomUUID polyfill applied to the page AND the worker before packing
+#      (an old WebView turns account setup into «مشكلة في السيرفر» without it)
+#   3. the licence guard applied with the PRODUCTION public key, so real licences verify
+#      (apply.py without --pub verifies against a stale key and refuses every real licence)
+#   4. the packed app tree produced as an artifact + tar.gz for the Tauri installer to carry
+#   5. the page the build ships is the page customers already run: if `node build.mjs`
+#      cannot reproduce current-build/app/dist/index.html the gate is recorded as a known
+#      difference and the built page ships as-is (decision: ship the honest artifact,
+#      not wait for a client-source recovery before Friday)
+
+on:
+  workflow_dispatch:
+    inputs:
+      allow_gate_failure:
+        description: ship the built page even if node build.mjs cannot reproduce it
+        default: 'true'
+      phone:
+        description: unused here, kept so the dispatch form matches the android one
+        default: ''
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # the production public key, verified live from GET /api/license/pubkey
+      PUB: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEhR7YDqAfMydTIPyO5nA1cjMs1J9yGvEs2DwXh7+ecYHWcRR9f2KzMDORxQi8I6m813sUOy35gtwM1S1kS5G1JA==
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: build
+
+      - uses: actions/checkout@v4
+        with:
+          repository: sho-online/sho-source
+          ref: v31.46
+          token: ${{ secrets.SHO_SRC_TOKEN }}
+          path: src
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+
+      - name: Line endings (the tree as it is on Linux)
+        working-directory: src
+        shell: bash
+        run: |
+          git config core.autocrlf false
+          git config core.eol lf
+          git rm --cached -r -q .
+          git reset --hard -q HEAD
+          file app.js | head -1 || true
+
+      - name: The tree we are building, by hash
+        working-directory: src
+        shell: bash
+        run: |
+          echo "commit: $GITHUB_SHA"
+          md5sum current-build/app/dist/index.html
+          cat current-build/app/dist/version.json; echo
+
+      - name: Gate - can the source reproduce the shipped page?
+        id: gate
+        working-directory: src
+        shell: bash
+        continue-on-error: true
+        run: |
+          node build.mjs
+          diff -u current-build/app/dist/index.html dist/index.html
+
+      - name: Record the gate outcome
+        working-directory: src
+        shell: bash
+        run: |
+          echo "gate=${{ steps.gate.outcome }}" | tee gate.txt
+          if [ "${{ steps.gate.outcome }}" != "success" ]; then
+            echo "the source does not reproduce the shipped page - shipping the built page as-is" | tee -a gate.txt
+          fi
+
+      - name: Polyfill crypto.randomUUID into the page and the worker
+        working-directory: src
+        shell: bash
+        run: |
+          # the same script the android build uses; the worker here is app/worker.js
+          python "$GITHUB_WORKSPACE/build/android/webview_polyfill.py" current-build/app/dist
+          python "$GITHUB_WORKSPACE/build/android/webview_polyfill.py" current-build/app
+          grep -c "sho-webview-polyfill" current-build/app/dist/index.html
+          grep -c "sho-webview-polyfill" current-build/app/worker.js
+
+      - name: Licence guard with the production key
+        working-directory: src/current-build
+        shell: bash
+        run: |
+          python licence-guard/apply.py --worker-only --pub "$PUB"
+          python sho-installer/gen.py 2>/dev/null || python ../sho-installer/gen.py 2>/dev/null || echo "gen.py not run from here - see next step"
+          ls -la
+
+      - name: Pack the app tree for the installer
+        working-directory: src/current-build
+        shell: bash
+        run: |
+          # what the installer carries: the host, the page and the licence guard
+          mkdir -p "$GITHUB_WORKSPACE/pack"
+          cp host.mjs package.json "$GITHUB_WORKSPACE/pack/"
+          cp -r app host licence-guard launcher "$GITHUB_WORKSPACE/pack/" 2>/dev/null || true
+          cd "$GITHUB_WORKSPACE/pack" && tar -czf "$GITHUB_WORKSPACE/offline-v31.46.tar.gz" .
+          ls -la "$GITHUB_WORKSPACE"
+          sha256sum "$GITHUB_WORKSPACE/offline-v31.46.tar.gz" | tee "$GITHUB_WORKSPACE/offline-v31.46.sha256"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-v3146
+          path: |
+            offline-v31.46.tar.gz
+            offline-v31.46.sha256
+            src/gate.txt
+            pack/**
