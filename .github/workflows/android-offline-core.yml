@@ -160,7 +160,7 @@ jobs:
           SHO_REPO: sho-online/sho-build
           SHO_WAIT_MIN: '45'
         with:
-          api-level: 34
+          api-level: 30
           arch: x86_64
           target: google_apis
           disable-animations: true
