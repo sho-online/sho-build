@@ -12,15 +12,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch the private source for the newest installer
+      - name: Fetch the private source
         shell: pwsh
         run: |
           git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
-          Get-ChildItem src\out-installer | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize
+          Set-Location src
+          "head=$(git rev-parse --short HEAD) date=$((git log -1 --format=%cI))" | Tee-Object -FilePath $env:GITHUB_WORKSPACE\head.txt
+          Set-Location $env:GITHUB_WORKSPACE
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the app and its installer from this source
+        working-directory: src
+        run: |
+          cargo build --release -p sho-app -p sho-core
+          choco install nsis -y --no-progress
+          Copy-Item target\release\sho-app.exe installer\sho-app.exe -Force
+          Copy-Item target\release\sho-serve.exe installer\sho-serve.exe -Force
+          & "C:\Program Files (x86)\NSIS\makensis.exe" installer\installer.nsi
+          Get-Item installer\Sho-Offline-Setup.exe | ForEach-Object { "built_installer_bytes=$($_.Length)" }
 
       - name: Review the Sho offline installer
         shell: pwsh
-        run: ./scripts/review-sho.ps1
+        run: ./scripts/review-sho.ps1 -Setup src\installer\Sho-Offline-Setup.exe
 
       - name: Keep the report visible in the log
         if: always()
