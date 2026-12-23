@@ -33,25 +33,38 @@ $cdp = Cdp-Probe 9222
 Say "cdp_available=$cdp"
 
 $st = $null
-if ($port) {
-  try { $st = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/state" -TimeoutSec 15 } catch { Say "gate_state_error=$($_.Exception.Message)" }
+$gateJson = $null
+$deadline = (Get-Date).AddSeconds(90)
+while ((Get-Date) -lt $deadline) {
+  if ($port) {
+    try {
+      $raw = Invoke-WebRequest -Uri "http://127.0.0.1:$port/__gate/api/state" -UseBasicParsing -TimeoutSec 10
+      $gateJson = $raw.Content
+      $st = $gateJson | ConvertFrom-Json
+      if ($st.deviceCode) { break }
+    } catch { Say "gate_state_error=$($_.Exception.Message)" }
+  }
+  Start-Sleep -Seconds 3
 }
+Say "gate_state_json=$gateJson"
 if ($st) { Say "gate_state=$($st.state) device_code=$($st.deviceCode)" }
 if ($aw) { [void](Focus-Window $aw.Handle); Start-Sleep -Seconds 3; Shot '80-gate-window' $aw.Handle | Out-Null }
 Dump-Uia $aw.Handle '80-gate-window' 6 | Out-Null
 
+if (-not $st -or -not $st.deviceCode) { Say 'NO_DEVICE_CODE'; Say 'DONE'; exit 4 }
+
 Say "== ask for an activation code for this device"
 try {
   Invoke-RestMethod -Uri $Ntfy -Method Post -Body "device $($st.deviceCode)" -TimeoutSec 20 | Out-Null
-  Say "published_device_code=true"
+  Say "published_device_code=$($st.deviceCode)"
 } catch { Say "publish_failed=$($_.Exception.Message)" }
 
 $line = $null
-$deadline = (Get-Date).AddMinutes(14)
+$deadline = (Get-Date).AddMinutes(20)
 while ((Get-Date) -lt $deadline) {
   Start-Sleep -Seconds 20
   try {
-    $msgs = Invoke-RestMethod -Uri "$Ntfy/json?poll=1&since=10m" -TimeoutSec 20
+    $msgs = Invoke-RestMethod -Uri "$Ntfy/json?poll=1&since=30m" -TimeoutSec 20
     foreach ($m in $msgs) {
       $t = "$($m.message)".Trim()
       if ($t -match '^code\s+') { $line = $t; break }
