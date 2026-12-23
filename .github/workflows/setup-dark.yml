@@ -141,7 +141,9 @@ jobs:
           Copy-Item "$dir\sho-app.exe" (Join-Path $stage 'sho-app.exe') -Force
           tar -czf "$dir\update.pending.pkg" -C $stage .
           "pkg_bytes=$((Get-Item "$dir\update.pending.pkg").Length)"
-          $ap = Start-Process "$dir\sho-app.exe" -PassThru
+          $err = Join-Path $env:TEMP 'app-update-err.txt'
+          $out = Join-Path $env:TEMP 'app-update-out.txt'
+          $ap = Start-Process "$dir\sho-app.exe" -PassThru -RedirectStandardError $err -RedirectStandardOutput $out
           $deadline = (Get-Date).AddSeconds(90)
           while ((Get-Date) -lt $deadline) {
             if ((Test-Path "$dir\marker.txt") -and (Test-Path "$dir\sho-app.exe.old")) { break }
@@ -153,6 +155,9 @@ jobs:
           Start-Sleep -Seconds 8
           $running = @(Get-Process sho-app -ErrorAction SilentlyContinue).Count
           "update_marker=$marker old_kept=$old pkg_removed=$pkgGone app_running=$running"
+          "--- app stderr"; if (Test-Path $err) { Get-Content $err | Select-Object -Last 15 }
+          "--- folder"; Get-ChildItem $dir | ForEach-Object { "$($_.Name) $($_.Length)" }
+          if (Test-Path "$dir\sho-data\update.json") { "--- update.json"; Get-Content "$dir\sho-data\update.json" }
           Get-Process sho-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           if (-not $marker) { throw 'the update package was not applied' }
           if (-not $old) { throw 'the old exe was not kept as .old' }
