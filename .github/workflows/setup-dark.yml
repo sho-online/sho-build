@@ -69,11 +69,14 @@ jobs:
             }
             return [IntPtr]::Zero
           }
+          $ws = New-Object -ComObject WScript.Shell
           $exe = 'target\release\sho-setup.exe'
           "setup_bytes=$((Get-Item $exe).Length)"
           $p = Start-Process -FilePath $exe -PassThru
           $h = WaitWindow $p.Id 60
           "wizard_hwnd=$h"
+          if ($h -eq [IntPtr]::Zero) { throw 'the wizard window never appeared' }
+          [void]$ws.AppActivate($p.Id)
           Start-Sleep -Seconds 4
           Shot 's1-welcome.png' | Out-Null
           # type the path and press the install button through the keyboard: the
