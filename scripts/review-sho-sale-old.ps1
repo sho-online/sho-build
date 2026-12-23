@@ -106,8 +106,20 @@ Shot-Full '20-activated' | Out-Null
 
 Say "== first account, a product and a sale through the app's own API"
 $sess = $null
-try { $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/setup" -Method Post -ContentType 'application/json' -Body (@{name='إسلام';phone='01000000001';password='secret1'} | ConvertTo-Json) -SessionVariable sess -TimeoutSec 30; Say "setup_ok=$($r.ok)" } catch { Say "setup_error=$($_.Exception.Message)" }
-try { $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/login" -Method Post -ContentType 'application/json' -Body (@{phone='01000000001';password='secret1'} | ConvertTo-Json) -WebSession $sess -TimeoutSec 30; Say "login_ok=$($r.ok)" } catch { Say "login_error=$($_.Exception.Message)" }
+$variants = @(
+  @{ shop = 'محل تجربة'; name = 'إسلام'; phone = $phone; password = 'secret1' },
+  @{ shopName = 'محل تجربة'; ownerName = 'إسلام'; phone = $phone; password = 'secret1' },
+  @{ store = 'محل تجربة'; owner = 'إسلام'; phone = $phone; password = 'secret1' },
+  @{ name = 'محل تجربة'; phone = $phone; password = 'secret1' }
+)
+foreach ($v in $variants) {
+  try {
+    $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/setup" -Method Post -ContentType 'application/json' -Body ($v | ConvertTo-Json) -SessionVariable sess -TimeoutSec 30
+    Say "setup_ok=$($r.ok) with=$($v.Keys -join ',')"
+    break
+  } catch { Say "setup_error=$($_.Exception.Message) with=$($v.Keys -join ',')" }
+}
+try { $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/login" -Method Post -ContentType 'application/json' -Body (@{phone=$phone;password='secret1'} | ConvertTo-Json) -WebSession $sess -TimeoutSec 30; Say "login_ok=$($r.ok)" } catch { Say "login_error=$($_.Exception.Message)" }
 try { $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/products" -Method Post -ContentType 'application/json' -Body (@{name='شاحن تجربة';category='إكسسوارات';barcode='1001';qty=10;cost=50;price=100} | ConvertTo-Json) -WebSession $sess -TimeoutSec 30; Say "product_ok=$($r.ok)" } catch { Say "product_error=$($_.Exception.Message)" }
 try {
   $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/invoices" -Method Post -ContentType 'application/json' -Body (@{customer='عميل تجربة';method='cash';items=@(@{productId='1';qty=2})} | ConvertTo-Json -Depth 5) -WebSession $sess -TimeoutSec 30
