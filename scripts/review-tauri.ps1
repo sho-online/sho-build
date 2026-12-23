@@ -51,6 +51,22 @@ function Measure-Frame($hwnd) {
   return [pscustomobject]@{ Uniq = $uniq.Count; Mean = [Math]::Round($sum / [Math]::Max(1, $n), 1) }
 }
 
+function Probe-Frame($hwnd) {
+  $r = New-Object Win+RECT
+  if (-not [Win]::GetWindowRect($hwnd, [ref]$r)) { return $null }
+  $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+  if ($w -lt 40 -or $h -lt 40) { return $null }
+  $bmp = New-Object System.Drawing.Bitmap 240, 180
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $g.CopyFromScreen((New-Object System.Drawing.Point $r.Left, $r.Top), [System.Drawing.Point]::Empty, (New-Object System.Drawing.Size $w, $h))
+  $ms = New-Object System.IO.MemoryStream
+  $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  $sha = [System.Security.Cryptography.SHA256]::Create().ComputeHash($ms.ToArray())
+  $ms.Dispose()
+  return ([BitConverter]::ToString($sha)).Replace('-', '')
+}
+
 $swW = [System.Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process -FilePath $f.FullName -PassThru
 $w = Wait-Window $p.Id 60 'تسطيب شو'
@@ -58,19 +74,20 @@ if (-not $w) { Say 'interactive_window=not_found' } else {
   $swW.Stop()
   $hwnd = $w.Handle
   Say "window_shown_ms=$($swW.ElapsedMilliseconds) title='$($w.Title)' hwnd=$hwnd"
-  $first = Shot-Full '01-window-shown'
+  Shot-Full '01-window-shown' | Out-Null
+  $base = Probe-Frame $hwnd
   $sw2 = [System.Diagnostics.Stopwatch]::StartNew()
   $painted = $null
-  for ($i = 1; $i -le 16; $i++) {
-    Start-Sleep -Milliseconds 700
-    $h = Shot-Full ("paint-{0:d2}" -f $i)
-    if ($h -ne $first -and -not $painted) {
-      $painted = [int]$sw2.ElapsedMilliseconds
-      Say "frame_changed_ms=$painted"
-      break
-    }
+  while ($sw2.Elapsed.TotalSeconds -lt 25) {
+    Start-Sleep -Milliseconds 100
+    $cur = Probe-Frame $hwnd
+    if ($cur -and $base -and $cur -ne $base) { $painted = [int]$sw2.ElapsedMilliseconds; break }
   }
-  if (-not $painted) { Say 'frame_never_changed_within_s=12' }
+  if ($painted) {
+    Say "frame_changed_ms=$painted"
+    Shot-Full '02-painted' | Out-Null
+    Dump-Uia $hwnd '02-painted' | Out-Null
+  } else { Say 'frame_never_changed_within_s=25' }
   Start-Sleep -Seconds 2
   Shot-Full '04-wizard-settled' | Out-Null
   Dump-Uia $hwnd '04-wizard-settled' | Out-Null
@@ -140,13 +157,20 @@ if (Test-Path $app) {
 Say '== silent uninstall (/S)'
 $un = Join-Path $Dest 'uninstall.exe'
 if (Test-Path $un) {
-  $sw2 = [System.Diagnostics.Stopwatch]::StartNew()
+  $swU = [System.Diagnostics.Stopwatch]::StartNew()
   $up = Start-Process -FilePath $un -ArgumentList @('/S') -PassThru -Wait
-  $sw2.Stop()
-  Say "uninstall_exit_code=$($up.ExitCode) uninstall_seconds=$([math]::Round($sw2.Elapsed.TotalSeconds,1))"
+  Say "uninstall_exit_code=$($up.ExitCode) uninstall_seconds=$([math]::Round($swU.Elapsed.TotalSeconds,1))"
+  foreach ($t in 3, 6, 12) {
+    while ($swU.Elapsed.TotalSeconds -lt $t) { Start-Sleep -Milliseconds 250 }
+    $there = Test-Path $Dest
+    Say "after_uninstall_t=${t}s dir=$there"
+    if ($there) {
+      $left = @(Get-ChildItem $Dest -Recurse -Force -ErrorAction SilentlyContinue)
+      Say "left_items=$($left.Count)"
+      foreach ($i in $left) { Say "  left=$($i.FullName) bytes=$(if ($i.PSIsContainer) { 0 } else { $i.Length })" }
+    }
+  }
 } else { Say 'uninstaller_missing' }
-Start-Sleep -Seconds 4
-Say "after_uninstall_dir=$(Test-Path $Dest)"
 Say "after_uninstall_shortcuts=$(@(Get-Shortcuts 'شو').Count)"
 Say "after_uninstall_keys=$(@(Get-UninstallKeys 'ShoOffline').Count)"
 Shot-Full '05-after-uninstall' | Out-Null
