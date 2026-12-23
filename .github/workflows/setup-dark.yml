@@ -88,6 +88,16 @@ jobs:
           Start-Sleep -Seconds 3
           Shot 's4-finish.png' | Out-Null
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          # a second launch of the same exe: is the delay a first-run cost?
+          $sw2 = [Diagnostics.Stopwatch]::StartNew()
+          $p2 = Start-Process -FilePath $exe -PassThru
+          $h2 = WaitWindow $p2.Id 60
+          [void]$ws.AppActivate($p2.Id)
+          Start-Sleep -Milliseconds 900
+          Shot 's5-second-launch.png' | Out-Null
+          $sw2.Stop()
+          "second_launch_window_ms=$($sw2.ElapsedMilliseconds)" | Out-File -Append numbers-win.txt
+          Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
           foreach ($n in @('sho-setup-ui.log','sho-setup-install.log','sho-setup-uninstall.log')) {
             $f = Join-Path $env:TEMP $n
             if (Test-Path $f) { "== $n"; Get-Content $f } else { "== $n missing" }
