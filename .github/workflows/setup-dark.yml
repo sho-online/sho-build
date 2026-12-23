@@ -126,6 +126,37 @@ jobs:
           Stop-Process -Id $ap.Id -Force -ErrorAction SilentlyContinue
           if (-not $h) { throw 'the installed app opened no window' }
 
+      - name: Update package applies at start
+        working-directory: src
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = 'D:\Sho'
+          if (-not (Test-Path "$dir\sho-app.exe")) { throw 'the app is not installed' }
+          # a package the way the update channel ships one: a tar.gz of app files
+          $stage = Join-Path $env:TEMP 'updpkg'
+          Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          'updated-by-package' | Set-Content (Join-Path $stage 'marker.txt')
+          Copy-Item "$dir\sho-app.exe" (Join-Path $stage 'sho-app.exe') -Force
+          tar -czf "$dir\update.pending.pkg" -C $stage .
+          "pkg_bytes=$((Get-Item "$dir\update.pending.pkg").Length)"
+          $ap = Start-Process "$dir\sho-app.exe" -PassThru
+          $deadline = (Get-Date).AddSeconds(90)
+          while ((Get-Date) -lt $deadline) {
+            if ((Test-Path "$dir\marker.txt") -and (Test-Path "$dir\sho-app.exe.old")) { break }
+            Start-Sleep -Seconds 2
+          }
+          $marker = Test-Path "$dir\marker.txt"
+          $old = Test-Path "$dir\sho-app.exe.old"
+          $pkgGone = -not (Test-Path "$dir\update.pending.pkg")
+          Start-Sleep -Seconds 8
+          $running = @(Get-Process sho-app -ErrorAction SilentlyContinue).Count
+          "update_marker=$marker old_kept=$old pkg_removed=$pkgGone app_running=$running"
+          Get-Process sho-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          if (-not $marker) { throw 'the update package was not applied' }
+          if (-not $old) { throw 'the old exe was not kept as .old' }
+
       - name: Silent uninstall leaves nothing
         working-directory: src
         shell: pwsh
