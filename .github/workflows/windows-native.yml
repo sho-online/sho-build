@@ -87,18 +87,23 @@ jobs:
           Start-Sleep -Seconds 2
           $hashes['02-location'] = Shot '02-location.png'
           # keep the default install folder (the wizard offers D:\Sho) and go on
-          PressEnter $p.Id
-          # catch the bar actually moving, not the finished page
+          # start shooting before the click that starts the install: on a fast
+          # runner the progress page can be gone before the next screenshot
+          $hashes['02-location'] = Shot '02-location.png'
           $progressShot = $null
+          $frames = 0
+          [void]$ws.AppActivate($p.Id)
+          Start-Sleep -Milliseconds 300
+          [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
           $pdeadline = (Get-Date).AddSeconds(60)
           while ((Get-Date) -lt $pdeadline -and -not $progressShot) {
-            # a fast runner can finish the copy in about a second, so look often
-            Start-Sleep -Milliseconds 250
+            Start-Sleep -Milliseconds 120
             $cand = Shot '03-progress.png'
+            $frames++
             if ($cand -ne $hashes['02-location']) { $progressShot = $cand }
           }
           $hashes['03-progress'] = if ($progressShot) { $progressShot } else { Shot '03-progress.png' }
-          "progress_captured=$([bool]$progressShot)" | Tee-Object -FilePath numbers-win.txt -Append
+          "progress_captured=$([bool]$progressShot) frames=$frames" | Tee-Object -FilePath numbers-win.txt -Append
           # the install is done the moment the app binary exists
           $deadline = (Get-Date).AddSeconds(240)
           while ((Get-Date) -lt $deadline -and -not (Test-Path 'D:\Sho\sho-app.exe')) { Start-Sleep -Seconds 2 }
