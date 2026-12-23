@@ -135,6 +135,16 @@ jobs:
           "uninstall_exit=$($p.ExitCode) dir_left=$(Test-Path 'D:\Sho')"
           if (Test-Path 'D:\Sho') { throw 'silent uninstall left the folder behind' }
 
+      - name: Print the setup logs again
+        if: always()
+        working-directory: src
+        shell: pwsh
+        run: |
+          foreach ($n in @('sho-setup-install.log','sho-setup-uninstall.log')) {
+            $f = Join-Path $env:TEMP $n
+            if (Test-Path $f) { "== $n"; Get-Content $f | Select-Object -Last 20 } else { "== $n missing" }
+          }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
