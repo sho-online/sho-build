@@ -72,8 +72,13 @@ $deadline = (Get-Date).AddMinutes(14)
 while ((Get-Date) -lt $deadline) {
   Start-Sleep -Seconds 15
   try {
-    $raw = (Invoke-WebRequest -Uri "$Ntfy/text?poll=1&since=30m" -UseBasicParsing -TimeoutSec 20).Content
-    foreach ($l in ($raw -split "`n")) { $t = $l.Trim(); if ($t -match '^code\s+') { $line = $t; break } }
+    $raw = (Invoke-WebRequest -Uri "$Ntfy/json?poll=1&since=30m" -UseBasicParsing -TimeoutSec 20).Content
+    foreach ($l in ($raw -split "`n")) {
+      $t = $l.Trim()
+      if (-not $t) { continue }
+      try { $o = $t | ConvertFrom-Json } catch { continue }
+      if ($o.message -and ("$($o.message)".Trim() -match '^code\s+')) { $line = "$($o.message)".Trim(); break }
+    }
   } catch { }
   if ($line) { break }
   Say 'waiting_for_code'
