@@ -29,5 +29,5 @@ jobs:
         if: always()
         with:
           name: review-old
-          path: review-out/old/
+          path: review-out/
           if-no-files-found: warn

@@ -11,7 +11,7 @@ $sw = [Diagnostics.Stopwatch]::StartNew()
 $p = Start-Process -FilePath $f.FullName -ArgumentList '/S' -PassThru
 $deadline = (Get-Date).AddSeconds(240)
 while ((Get-Date) -lt $deadline) {
-  if (Test-Path 'D:\Sho\Sho\Sho.bat' -or Test-Path 'D:\Sho\sho-app.exe') { break }
+  if (Test-Path "$env:LOCALAPPDATA\Programs\Sho Offline\Uninstall.exe") { break }
   Start-Sleep -Seconds 2
 }
 $sw.Stop()
@@ -25,17 +25,20 @@ foreach ($s in (Get-Shortcuts '' | Where-Object { $_.Path -match 'Desktop' -and 
 foreach ($s in (Get-Shortcuts '' | Where-Object { $_.Path -notmatch 'Desktop' -and $_.Path -match 'SHO|شو' })) { Say "startmenu_lnk '$($s.Path)' target='$($s.Target)'" }
 foreach ($k in (Get-UninstallKeys 'شو|ShoOffline|^Sho$')) { Say "uninstall_key=$($k.Key) name='$($k.DisplayName)' ver='$($k.Version)' uninstall='$($k.UninstallString)'" }
 
-Say "== open it"
-$bat = Get-ChildItem 'D:\Sho' -Recurse -Filter 'Sho.bat' -ErrorAction SilentlyContinue | Select-Object -First 1
-$exe = Get-ChildItem 'D:\Sho' -Recurse -Filter 'sho-app.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-Say "bat='$($bat.FullName)' exe='($exe.FullName)'"
-if ($exe) { $app = Start-Process -FilePath $exe.FullName -PassThru; Start-Sleep -Seconds 10; Shot-Full '30-app' | Out-Null }
-elseif ($bat) {
-  Start-Process -FilePath $bat.FullName -WorkingDirectory $bat.DirectoryName | Out-Null
-  Start-Sleep -Seconds 15
-  Shot-Full '30-after-bat' | Out-Null
+Say "== open it from the desktop shortcut"
+$dir = "$env:LOCALAPPDATA\Programs\Sho Offline"
+Say "install_dir_exists=$(Test-Path $dir)"
+if (Test-Path $dir) { Get-ChildItem $dir | ForEach-Object { Say "file '$($_.Name)' $($_.Length)" } }
+$lnk = Get-Shortcuts '' | Where-Object { $_.Path -match 'Desktop' -and $_.Path -match 'Sho|شو' } | Select-Object -First 1
+Say "desktop_lnk='$($lnk.Path)'"
+if ($lnk) {
+  Start-Process -FilePath $lnk.Path
+  Start-Sleep -Seconds 20
+  Shot-Full '30-after-launch' | Out-Null
+  Start-Sleep -Seconds 10
+  Shot-Full '31-after-30s' | Out-Null
 }
-Get-Process | Where-Object { $_.ProcessName -match 'node|workerd|Sho|msedge' } | ForEach-Object { Say "proc $($_.ProcessName) pid=$($_.Id) ws_mb=$([math]::Round($_.WorkingSet64/1MB,1))" }
+Get-Process | Where-Object { $_.ProcessName -match 'node|workerd|Sho|msedge|chrome' } | ForEach-Object { Say "proc $($_.ProcessName) pid=$($_.Id) ws_mb=$([math]::Round($_.WorkingSet64/1MB,1)) title='$($_.MainWindowTitle)'" }
 $ports = @()
 foreach ($row in (netstat -ano | Select-String 'LISTENING')) {
   $parts = @(($row.ToString() -split '\s+') | Where-Object { $_ })
@@ -43,8 +46,6 @@ foreach ($row in (netstat -ano | Select-String 'LISTENING')) {
 }
 Say "listening=$($ports -join ',')"
 foreach ($hp in $ports) { foreach ($path in @('/', '/api/health')) { Say "probe $hp$path $(Probe-Url ('http://' + ($hp -replace '0.0.0.0','127.0.0.1') + $path))" } }
-Start-Sleep -Seconds 5
-Shot-Full '31-later' | Out-Null
 
 Say "== silent uninstall"
 $un = Get-UninstallKeys 'شو|ShoOffline|^Sho$' | Select-Object -First 1
