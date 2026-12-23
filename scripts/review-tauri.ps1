@@ -1,0 +1,118 @@
+# The Tauri setup (sho-setup.exe): the installer that ships.
+# Interactive screens, silent install (/S /D=...), the installed app and its
+# licence gate, then a silent uninstall. Everything is judged from screenshots
+# and the state on disk.
+param(
+  [string]$Setup,
+  [string]$Dest = 'D:\ShoTauri'
+)
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+. (Join-Path $here 'lib.ps1')
+$out = Join-Path (Get-Location) 'review-out\tauri'
+Init-Review $out 'review-report.txt'
+
+$f = Get-Item $Setup
+Say "setup_path=$($f.FullName)"
+Say "setup_bytes=$($f.Length) sha256=$((Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower())"
+Say "setup_mtime=$($f.LastWriteTime.ToString('s'))"
+try {
+  $sig = Get-AuthenticodeSignature $f.FullName
+  Say "signature_status=$($sig.Status)"
+} catch { Say 'signature_status=unknown' }
+Say "os=$((Get-CimInstance Win32_OperatingSystem).Caption) build=$([Environment]::OSVersion.Version.Build) arch=$env:PROCESSOR_ARCHITECTURE"
+Say "webview2=$(if (WebView2-Installed) { 'yes' } else { 'no' })"
+
+Say '== baseline before install'
+Say "pre_installdir=$(Test-Path $Dest)"
+$preShort = Get-Shortcuts 'شو'
+Say "pre_shortcuts=$(@($preShort).Count)"
+Say "pre_uninstall_keys=$(@(Get-UninstallKeys 'ShoOffline').Count)"
+
+Say '== interactive screens'
+$p = Start-Process -FilePath $f.FullName -PassThru
+$w = Wait-Window $p.Id 60 'تسطيب شو'
+if (-not $w) { Say 'interactive_window=not_found' } else {
+  $hwnd = $w.Handle
+  Say "interactive_window_found hwnd=$hwnd title='$($w.Title)'"
+  Start-Sleep -Seconds 3
+  Shot-Full '01-screens-3s' | Out-Null
+  Dump-Uia $hwnd '01-screens-3s' | Out-Null
+  Start-Sleep -Seconds 5
+  Shot-Full '02-screens-8s' | Out-Null
+  Say 'interactive_screens=captured'
+}
+try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch { }
+
+Say '== silent install (/S /D=...)'
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$sp = Start-Process -FilePath $f.FullName -ArgumentList @('/S', "/D=$Dest") -PassThru -Wait
+$sw.Stop()
+Say "silent_exit_code=$($sp.ExitCode) silent_seconds=$([math]::Round($sw.Elapsed.TotalSeconds,1))"
+Say "silent_installdir=$(Test-Path $Dest)"
+if (Test-Path $Dest) {
+  Say "installed_files=$((Get-ChildItem $Dest -Recurse -File | Measure-Object).Count)"
+  foreach ($n in @('sho-app.exe', 'sho-serve.exe', 'uninstall.exe')) {
+    Say "installed_$n=$(Test-Path (Join-Path $Dest $n))"
+  }
+  $sz = (Get-ChildItem $Dest -Recurse -File | Measure-Object -Property Length -Sum).Sum
+  Say "installed_bytes=$sz"
+}
+
+Say '== every place a shortcut could land'
+$places = [ordered]@{
+  'user_desktop'       = [Environment]::GetFolderPath('Desktop')
+  'public_desktop'     = 'C:\Users\Public\Desktop'
+  'user_programs'      = [Environment]::GetFolderPath('Programs')
+  'all_users_programs' = 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs'
+}
+foreach ($k in $places.Keys) {
+  $path = $places[$k]
+  $lnks = @()
+  if (Test-Path $path) { $lnks = @(Get-ChildItem $path -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'شو|Sho' }) }
+  Say "shortcut_place=$k found=$($lnks.Count)"
+  foreach ($l in $lnks) { Say "  shortcut=$($l.FullName)" }
+}
+
+Say '== shortcuts and uninstall registry'
+$short = Get-Shortcuts 'شو'
+Say "shortcuts=$(@($short).Count)"
+foreach ($s in $short) { Say "shortcut=$s" }
+$keys = Get-UninstallKeys 'ShoOffline'
+Say "uninstall_keys=$(@($keys).Count)"
+foreach ($k in $keys) { Say "uninstall_key=$k" }
+
+Say '== the installed app and its licence gate'
+$app = Join-Path $Dest 'sho-app.exe'
+if (Test-Path $app) {
+  $ap = Start-Process -FilePath $app -PassThru
+  $aw = Wait-Window $ap.Id 90 ''
+  if ($aw) { Say "app_window hwnd=$($aw.Handle) title='$($aw.Title)'" } else { Say 'app_window=none' }
+  Start-Sleep -Seconds 6
+  Shot-Full '03-app-window' | Out-Null
+  Start-Sleep -Seconds 6
+  Shot-Full '04-app-window-later' | Out-Null
+  $port = Get-PortOf $ap.Id
+  Say "app_port=$port"
+  if ($port -gt 0) {
+    try {
+      $st = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/state" -TimeoutSec 15
+      Say "gate_state=$($st.state) device=$($st.deviceCode)"
+    } catch { Say "gate_state_error=$($_.Exception.Message)" }
+  }
+  try { Stop-Process -Id $ap.Id -Force -ErrorAction SilentlyContinue } catch { }
+} else { Say 'app_not_installed' }
+
+Say '== silent uninstall (/S)'
+$un = Join-Path $Dest 'uninstall.exe'
+if (Test-Path $un) {
+  $sw2 = [System.Diagnostics.Stopwatch]::StartNew()
+  $up = Start-Process -FilePath $un -ArgumentList @('/S') -PassThru -Wait
+  $sw2.Stop()
+  Say "uninstall_exit_code=$($up.ExitCode) uninstall_seconds=$([math]::Round($sw2.Elapsed.TotalSeconds,1))"
+} else { Say 'uninstaller_missing' }
+Start-Sleep -Seconds 4
+Say "after_uninstall_dir=$(Test-Path $Dest)"
+Say "after_uninstall_shortcuts=$(@(Get-Shortcuts 'شو').Count)"
+Say "after_uninstall_keys=$(@(Get-UninstallKeys 'ShoOffline').Count)"
+Shot-Full '05-after-uninstall' | Out-Null
+Say 'DONE'
