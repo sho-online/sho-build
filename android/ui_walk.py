@@ -31,6 +31,8 @@ TOKEN = os.environ.get("SHO_GH_TOKEN", "").strip()
 WAIT_MIN = int(os.environ.get("SHO_WAIT_MIN", "45"))
 DEVICE_FILE = "android/device_code.txt"
 CODE_FILE = "android/code.txt"
+# the number the walk types in the gate; the licence is issued for the same one
+ACTIVATION_PHONE = os.environ.get("SHO_PHONE", "01000000001")
 
 
 def adb(*args, **kw):
@@ -239,13 +241,18 @@ def main():
             print("[code] waiting for the licence to be issued")
             time.sleep(15)
     if code:
-        tap_class("EditText", 0)
-        type_text("01000000001")
-        tap_class("EditText", 1)
+        # The gate is a web page inside the WebView: uiautomator sees one web
+        # node, not EditTexts, so the fields are tapped by their place on the
+        # 320x640 screen (see shots/01-start.png) and typed into with `input
+        # text`, which goes to the focused field.
+        adb("shell", "input", "tap", "160", "405")
+        time.sleep(0.8)
+        type_text(ACTIVATION_PHONE)
+        adb("shell", "input", "tap", "160", "480")
+        time.sleep(0.8)
         type_text(code.replace("-", ""))
         shot("02-code-filled")
-        if not tap_text("فعل الجهاز"):
-            adb("shell", "input", "tap", "160", "548")
+        adb("shell", "input", "tap", "160", "548")
         time.sleep(10)
         shot("03-after-activation")
         show("after activation")
@@ -258,22 +265,24 @@ def main():
         print("[act] no activation code arrived in time")
         return
 
-    # first run: name / phone / password, then the button
-    nodes = dump()
-    if any(n["cls"].endswith("EditText") for n in nodes):
-        tap_class("EditText", 0)
-        type_text("اسلام")
-        tap_class("EditText", 1)
-        type_text("01000000001")
-        tap_class("EditText", 2)
-        type_text("sho12345")
-        shot("05-filled")
-        for label in ("إنشاء", "تسجيل", "ابدأ", "دخول", "حفظ", "متابعة"):
-            if tap_text(label):
-                break
-        time.sleep(8)
-        shot("06-after-setup")
-        show("after setup")
+    # first run: name / phone / password. The page is a web form, so Tab walks
+    # the fields and Enter submits - no coordinates needed.
+    adb("shell", "input", "keyevent", "61")
+    time.sleep(0.6)
+    type_text("اسلام")
+    adb("shell", "input", "keyevent", "61")
+    time.sleep(0.4)
+    type_text(ACTIVATION_PHONE)
+    adb("shell", "input", "keyevent", "61")
+    time.sleep(0.4)
+    type_text("sho12345")
+    shot("05-filled")
+    adb("shell", "input", "keyevent", "61")
+    time.sleep(0.4)
+    adb("shell", "input", "keyevent", "66")
+    time.sleep(8)
+    shot("06-after-setup")
+    show("after setup")
 
     for i, label in enumerate(("المبيعات", "المخزن", "الديون", "التقارير", "الخزنة", "الإعدادات", "الرئيسية")):
         if tap_text(label):
