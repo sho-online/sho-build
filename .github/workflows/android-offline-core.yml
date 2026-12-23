@@ -142,6 +142,10 @@ jobs:
 
       - name: The app must load the core on a real Android image
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SHO_GH_TOKEN: ${{ secrets.SHO_SRC_TOKEN }}
+          SHO_REPO: sho-online/sho-build
+          SHO_WAIT_MIN: '45'
         with:
           api-level: 30
           arch: x86_64
@@ -162,7 +166,6 @@ jobs:
             echo "CORE_IN_APK YES"
             mkdir -p shots
             adb logcat -c || true
-            export SHO_CODE_URL="https://raw.githubusercontent.com/sho-online/sho-build/main/android/code.txt"
             python3 "$GITHUB_WORKSPACE/android/ui_walk.py" shots || true
             adb exec-out screencap -p > shots/99-final.png || true
             adb logcat -d -s ShoCore:I ShoWeb:I ShoNet:I chromium:E | tail -80

@@ -6,15 +6,31 @@
 Prints the visible text of each screen so the walk can be judged without
 guessing, and writes one PNG per step. Taps are found by text, not coordinates,
 so a layout change shows up as "not found" instead of a wrong tap.
+
+Two things make the activation gate walkable in one run:
+
+  * the device code on screen is published to the repo (android/device_code.txt)
+    as soon as it is read, so a licence can be issued for THIS running device;
+  * the walk then waits (up to SHO_WAIT_MIN minutes) for the issued activation
+    code to appear in android/code.txt, so the code never has to outlive the
+    emulator it was issued for.
 """
+import base64
+import json
 import os
 import re
 import subprocess
 import sys
 import time
+import urllib.request
 import xml.etree.ElementTree as ET
 
 OUT = sys.argv[1] if len(sys.argv) > 1 else "shots"
+REPO = os.environ.get("SHO_REPO", "sho-online/sho-build")
+TOKEN = os.environ.get("SHO_GH_TOKEN", "").strip()
+WAIT_MIN = int(os.environ.get("SHO_WAIT_MIN", "45"))
+DEVICE_FILE = "android/device_code.txt"
+CODE_FILE = "android/code.txt"
 
 
 def adb(*args, **kw):
@@ -84,7 +100,71 @@ def type_text(s):
     time.sleep(0.5)
 
 
+def api(path, method="GET", body=None):
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{REPO}/contents/{path}", method=method
+    )
+    if TOKEN:
+        req.add_header("Authorization", f"Bearer {TOKEN}")
+    req.add_header("Accept", "application/vnd.github+json")
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, data=data, timeout=20) as r:
+        return json.loads(r.read().decode())
+
+
+def publish(path, text, message):
+    """Write a small text file to the repo through the contents API."""
+    if not TOKEN:
+        print(f"[publish] no token, cannot publish {path}")
+        return False
+    for attempt in range(3):
+        try:
+            sha = None
+            try:
+                sha = api(path).get("sha")
+            except Exception:
+                sha = None
+            body = {
+                "message": message,
+                "content": base64.b64encode(text.encode()).decode(),
+            }
+            if sha:
+                body["sha"] = sha
+            api(path, "PUT", body)
+            print(f"[publish] {path} = {text.strip()[:80]}")
+            return True
+        except Exception as e:
+            print(f"[publish] retry {attempt}: {e}")
+            time.sleep(3)
+    return False
+
+
+def read_code():
+    """The issued activation code, through the API so no cache can hide it."""
+    if TOKEN:
+        try:
+            got = base64.b64decode(api(CODE_FILE)["content"]).decode().strip()
+            if got and got.lower() != "none" and "-" in got:
+                return got
+        except Exception as e:
+            print("[code] api:", e)
+    try:
+        url = f"https://raw.githubusercontent.com/{REPO}/main/{CODE_FILE}"
+        got = urllib.request.urlopen(url + "?t=" + str(int(time.time())), timeout=10).read().decode().strip()
+        if got and got.lower() != "none" and "-" in got:
+            return got
+    except Exception as e:
+        print("[code] raw:", e)
+    return ""
+
+
 def main():
+    os.makedirs(OUT, exist_ok=True)
+    adb("shell", "svc", "power", "stayon", "true")
+    adb("shell", "settings", "put", "system", "screen_off_timeout", "1800000")
     # A stable ANDROID_ID keeps the device code the same between runs, so a
     # licence issued for it stays valid.
     adb("root")
@@ -109,60 +189,90 @@ def main():
             adb("shell", "chmod", "600", "/data/data/com.sho.accounts/files/state/devkey.json")
         print("[key] restored")
     adb("shell", "am", "start", "-W", "-n", "com.sho.accounts/com.sho.app.MainActivity")
-    time.sleep(30)
+    time.sleep(25)
     shot("01-start")
+    nodes = show("start")
     if not os.path.exists(key):
         adb("root")
         time.sleep(2)
         got = adb("shell", "cat", "/data/data/com.sho.accounts/files/state/devkey.json").stdout.strip()
         print("[key] pulled:", got[:400])
-    show("start")
 
-    # activation gate: phone + code, then the button (coordinates are the ones
-    # in the 320x640 emulator screenshots)
-    code = os.environ.get("SHO_CODE", "").strip()
-    url = os.environ.get("SHO_CODE_URL", "").strip()
-    if not code and url:
-        # the code is issued while this device is running, so wait for it here
-        import urllib.request
-        for _ in range(40):
-            try:
-                got = urllib.request.urlopen(url + "?t=" + str(int(time.time())), timeout=10).read().decode().strip()
-                if got and got.lower() != "none" and "-" in got:
-                    code = got
-                    print("[code] got one")
+    # publish the device code this emulator is showing, so a licence can be
+    # issued for the device that is actually running
+    device = ""
+    for n in nodes:
+        m = re.search(r"SHO-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}", n["text"])
+        if m:
+            device = m.group(0)
+            break
+    if not device:
+        for _ in range(6):
+            for n in dump():
+                m = re.search(r"SHO-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}", n["text"])
+                if m:
+                    device = m.group(0)
                     break
-            except Exception as e:
-                print("[code] not yet:", e)
-            time.sleep(10)
+            if device:
+                break
+            time.sleep(5)
+    print("[device]", device or "NOT FOUND")
+    if device:
+        with open(f"{OUT}/device-code.txt", "w") as f:
+            f.write(device + "\n")
+        publish(DEVICE_FILE, device + "\n", "ci: device code for this run")
+
+    # activation gate: phone, then the issued code, then the button
+    code = os.environ.get("SHO_CODE", "").strip()
+    if not code and device:
+        deadline = time.time() + WAIT_MIN * 60
+        while time.time() < deadline:
+            code = read_code()
+            if code:
+                print("[code] got one")
+                break
+            print("[code] waiting for the licence to be issued")
+            time.sleep(15)
     if code:
-        adb("shell", "input", "tap", "160", "405")
+        tap_class("EditText", 0)
         type_text("01000000001")
-        adb("shell", "input", "tap", "160", "480")
+        tap_class("EditText", 1)
         type_text(code.replace("-", ""))
-        adb("shell", "input", "tap", "160", "548")
-        time.sleep(8)
-        shot("00-after-activation")
+        shot("02-code-filled")
+        if not tap_text("فعل الجهاز"):
+            adb("shell", "input", "tap", "160", "548")
+        time.sleep(10)
+        shot("03-after-activation")
         show("after activation")
+        if not tap_text("تحقق من التفعيل"):
+            print("[act] no verify button")
+        time.sleep(8)
+        shot("04-verified")
+        show("after verify")
+    else:
+        print("[act] no activation code arrived in time")
+        return
 
     # first run: name / phone / password, then the button
-    tap_class("EditText", 0)
-    type_text("اسلام")
-    tap_class("EditText", 1)
-    type_text("01000000001")
-    tap_class("EditText", 2)
-    type_text("sho12345")
-    shot("02-filled")
-    for label in ("إنشاء", "تسجيل", "ابدأ", "دخول", "حفظ"):
-        if tap_text(label):
-            break
-    time.sleep(6)
-    shot("03-after-setup")
-    show("after setup")
+    nodes = dump()
+    if any(n["cls"].endswith("EditText") for n in nodes):
+        tap_class("EditText", 0)
+        type_text("اسلام")
+        tap_class("EditText", 1)
+        type_text("01000000001")
+        tap_class("EditText", 2)
+        type_text("sho12345")
+        shot("05-filled")
+        for label in ("إنشاء", "تسجيل", "ابدأ", "دخول", "حفظ", "متابعة"):
+            if tap_text(label):
+                break
+        time.sleep(8)
+        shot("06-after-setup")
+        show("after setup")
 
     for i, label in enumerate(("المبيعات", "المخزن", "الديون", "التقارير", "الخزنة", "الإعدادات", "الرئيسية")):
         if tap_text(label):
-            time.sleep(2)
+            time.sleep(3)
             shot(f"1{i}-{label}")
             show(label)
 
