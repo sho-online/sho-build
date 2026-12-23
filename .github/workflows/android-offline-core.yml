@@ -65,6 +65,15 @@ jobs:
           ls and/android/offline/assets/app | head
           md5sum and/android/offline/assets/app/sql-wasm.wasm and/android/offline/assets/app/index.html
 
+      - name: An old WebView must still be able to create the account
+        run: |
+          # the page calls crypto.randomUUID while it builds the setup request;
+          # WebView older than 92 has no such function and the page reports it
+          # as «مشكلة في السيرفر». The polyfill adds it, nothing else changes.
+          python3 android/webview_polyfill.py and/android/offline/assets/app
+          grep -c "sho-webview-polyfill" and/android/offline/assets/app/index.html
+          head -c 80 and/android/offline/assets/app/worker.mjs; echo
+
       - name: Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
