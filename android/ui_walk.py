@@ -321,9 +321,15 @@ def main():
         time.sleep(0.6)
         type_text(code.replace("-", ""))
         shot("02-code-filled")
-        if not tap_text("فعّل الجهاز"):
-            tap_frac(0.5, 0.838)
-        time.sleep(10)
+        # Submit with Enter: the button node's bounds come back inverted on some
+        # layouts (y1 > y2), so a tap computed from them misses. Enter submits the
+        # web form from the field that has focus, whatever the layout is.
+        adb("shell", "input", "keyevent", "66")
+        time.sleep(6)
+        if "لسه مش مفعّل" in " ".join(n["text"] for n in dump()):
+            tap_text("فعّل الجهاز")
+            time.sleep(6)
+        print("[act] gate text: " + " | ".join(n["text"] for n in dump())[:400])
         shot("03-after-activation")
         show("after activation")
         if not tap_text("تحقق من التفعيل"):
