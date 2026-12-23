@@ -328,7 +328,12 @@ def main():
         adb("shell", "input", "keyevent", "66")
         time.sleep(6)
         if "لسه مش مفعّل" in " ".join(n["text"] for n in dump()):
-            tap_text("فعّل الجهاز")
+            # the soft keyboard swallows the Enter; close it, then tap the button,
+            # and fall back to a fractional tap when uiautomator returns inverted bounds
+            adb("shell", "input", "keyevent", "4")
+            time.sleep(2)
+            if not tap_text("فعّل الجهاز") or "لسه مش مفعّل" in " ".join(n["text"] for n in dump()):
+                tap_frac(0.5, 0.84)
             time.sleep(6)
         print("[act] gate text: " + " | ".join(n["text"] for n in dump())[:400])
         shot("03-after-activation")
