@@ -3,7 +3,6 @@ name: installer-review
 # setup and the gym setup. Screenshots and a line-by-line report come back as
 # artifacts. Triggered by any push to this branch, so a fix to a script reruns it.
 on:
-  push:
   workflow_dispatch:
 
 jobs:
