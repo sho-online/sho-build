@@ -19,7 +19,7 @@ jobs:
           "downloaded_bytes=$((Get-Item old\Sho-Offline-Setup.exe).Length)"
       - name: Review it
         shell: pwsh
-        run: ./scripts/review-sho-old.ps1
+        run: ./scripts/review-sho-old2.ps1
       - name: Keep the report visible
         if: always()
         shell: pwsh
