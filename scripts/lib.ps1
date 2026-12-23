@@ -284,3 +284,58 @@ function List-Dir([string]$path) {
     Say ("file " + $_.FullName.Substring($path.Length) + " " + $_.Length)
   }
 }
+
+
+function Find-WindowByTitle([string]$pattern, [int]$timeoutSec = 60) {
+  $deadline = (Get-Date).AddSeconds($timeoutSec)
+  while ((Get-Date) -lt $deadline) {
+    foreach ($pr in (Get-Process | Where-Object { $_.MainWindowHandle -ne 0 })) {
+      $t = $pr.MainWindowTitle
+      if ($t -and $t -match $pattern) {
+        return [pscustomobject]@{ Handle = $pr.MainWindowHandle; Title = $t; Process = $pr.ProcessName; Pid2 = $pr.Id }
+      }
+    }
+    Start-Sleep -Milliseconds 400
+  }
+  return $null
+}
+
+function Get-ListenPortsForTree([int]$rootPid) {
+  $ids = @($rootPid)
+  $kids = Get-CimInstance Win32_Process -Filter "ParentProcessId=$rootPid" -ErrorAction SilentlyContinue
+  foreach ($k in $kids) { $ids += $k.ProcessId }
+  $ports = @()
+  foreach ($row in (netstat -ano | Select-String 'LISTENING')) {
+    $parts = @(($row.ToString() -split '\s+') | Where-Object { $_ })
+    if ($parts.Count -ge 5 -and $ids -contains [int]$parts[-1]) {
+      $cand = 0
+      if ([int]::TryParse(($parts[1] -split ':')[-1], [ref]$cand)) { $ports += $cand }
+    }
+  }
+  return ($ports | Sort-Object -Unique)
+}
+
+function Probe-Url([string]$url) {
+  try {
+    $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 8
+    return "200 len=$($r.Content.Length)"
+  } catch {
+    if ($_.Exception.Response) { return "status=$([int]$_.Exception.Response.StatusCode)" }
+    return "error=$($_.Exception.Message)"
+  }
+}
+
+function WebView2-Installed() {
+  $keys = @(
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+    'HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+    'HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+  )
+  foreach ($k in $keys) {
+    if (Test-Path $k) {
+      $p = Get-ItemProperty $k -ErrorAction SilentlyContinue
+      return "yes version=$($p.pv) location=$($p.location)"
+    }
+  }
+  return 'no'
+}
