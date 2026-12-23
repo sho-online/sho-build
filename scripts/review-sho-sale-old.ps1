@@ -106,32 +106,55 @@ try { $st2 = Invoke-RestMethod -Uri "http://127.0.0.1:$port/__gate/api/state" -T
 Shot-Full '20-activated' | Out-Null
 
 Say "== first account, a product and a sale through the app's own API"
-$sess = $null
-$variants = @(
-  @{ shop = 'محل تجربة'; name = 'إسلام'; phone = $phone; password = 'secret1' },
-  @{ shopName = 'محل تجربة'; ownerName = 'إسلام'; phone = $phone; password = 'secret1' },
-  @{ store = 'محل تجربة'; owner = 'إسلام'; phone = $phone; password = 'secret1' },
-  @{ name = 'محل تجربة'; phone = $phone; password = 'secret1' }
-)
-foreach ($v in $variants) {
+function PostJson([string]$path, $obj, $sess) {
+  $json = $obj | ConvertTo-Json -Depth 6 -Compress
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
   try {
-    $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/setup" -Method Post -ContentType 'application/json' -Body ($v | ConvertTo-Json) -SessionVariable sess -TimeoutSec 30
-    Say "setup_ok=$($r.ok) with=$($v.Keys -join ',')"
-    break
-  } catch { Say "setup_error=$($_.Exception.Message) with=$($v.Keys -join ',')" }
+    $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port$path" -Method Post -ContentType 'application/json; charset=utf-8' -Body $bytes -WebSession $sess -TimeoutSec 40
+    return @{ ok = $true; data = $r; body = ($r | ConvertTo-Json -Depth 6 -Compress) }
+  } catch {
+    $msg = $_.Exception.Message
+    $detail = ''
+    try { if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $detail = $_.ErrorDetails.Message } } catch { }
+    return @{ ok = $false; data = $null; body = "$msg | $detail" }
+  }
 }
-try { $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/login" -Method Post -ContentType 'application/json' -Body (@{phone=$phone;password='secret1'} | ConvertTo-Json) -WebSession $sess -TimeoutSec 30; Say "login_ok=$($r.ok)" } catch { Say "login_error=$($_.Exception.Message)" }
-try { $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/products" -Method Post -ContentType 'application/json' -Body (@{name='شاحن تجربة';category='إكسسوارات';barcode='1001';qty=10;cost=50;price=100} | ConvertTo-Json) -WebSession $sess -TimeoutSec 30; Say "product_ok=$($r.ok)" } catch { Say "product_error=$($_.Exception.Message)" }
-try {
-  $r = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/invoices" -Method Post -ContentType 'application/json' -Body (@{customer='عميل تجربة';method='cash';items=@(@{productId='1';qty=2})} | ConvertTo-Json -Depth 5) -WebSession $sess -TimeoutSec 30
-  Say "invoice_ok=$($r.ok) id=$($r.id)"
-} catch { Say "invoice_error=$($_.Exception.Message)" }
-try { $s = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/state" -WebSession $sess -TimeoutSec 30; Say "state_sales=$($s.sales.Count) products=$($s.products.Count)" } catch { Say "state_error=$($_.Exception.Message)" }
 
-foreach ($path in @('/api/backups','/api/backups/restore','/__gate/api/update')) {
-  $code2 = 0
-  try { $null = Invoke-WebRequest -Uri "http://127.0.0.1:$port$path" -UseBasicParsing -WebSession $sess -TimeoutSec 20 } catch { $code2 = [int]$_.Exception.Response.StatusCode }
-  Say "endpoint $path status=$code2"
+$sess = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$r = PostJson '/api/setup' @{ name = 'إسلام طارق'; phone = $phone; password = 'secret1' } $sess
+Say "setup_ok=$($r.ok) body=$($r.body)"
+$r = PostJson '/api/login' @{ phone = $phone; password = 'secret1' } $sess
+Say "login_ok=$($r.ok) body=$($r.body)"
+
+$r = PostJson '/api/products' @{ name = 'شاحن تجربة'; category = 'إكسسوارات'; barcode = '1001'; qty = 10; cost = 50; price = 100 } $sess
+Say "product_ok=$($r.ok) body=$($r.body)"
+$pid = $null
+try { if ($r.data.id) { $pid = $r.data.id } elseif ($r.data.product -and $r.data.product.id) { $pid = $r.data.product.id } } catch { }
+if (-not $pid) {
+  try { $pl = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/products" -WebSession $sess -TimeoutSec 30
+        $first = @($pl.products)[0]; if ($first) { $pid = $first.id } } catch { Say "products_list_error=$($_.Exception.Message)" }
+}
+Say "product_id=$pid"
+
+$r = PostJson '/api/sales' @{ productId = $pid; qty = 2; method = 'cash'; customer = 'زبون تجربة' } $sess
+Say "sale_ok=$($r.ok) body=$($r.body)"
+
+foreach ($p2 in @('/api/state', '/api/products', '/api/sales', '/api/reports/summary')) {
+  try {
+    $x = Invoke-RestMethod -Uri "http://127.0.0.1:$port$p2" -WebSession $sess -TimeoutSec 30
+    $cnt = ''
+    foreach ($k in @('products','sales','items')) { if ($x.$k) { $cnt = "$cnt $k=$(@($x.$k).Count)" } }
+    Say "get $p2 ok$cnt head=$(($x | ConvertTo-Json -Depth 3 -Compress).Substring(0, [Math]::Min(400, ($x | ConvertTo-Json -Depth 3 -Compress).Length)))"
+  } catch {
+    $d = ''; try { if ($_.ErrorDetails.Message) { $d = $_.ErrorDetails.Message } } catch { }
+    Say "get $p2 error=$($_.Exception.Message) $d"
+  }
+}
+
+foreach ($path in @('/api/backups','/__gate/api/update')) {
+  $code2 = 0; $txt = ''
+  try { $resp = Invoke-WebRequest -Uri "http://127.0.0.1:$port$path" -UseBasicParsing -WebSession $sess -TimeoutSec 20; $code2 = [int]$resp.StatusCode; $txt = $resp.Content } catch { $code2 = [int]$_.Exception.Response.StatusCode }
+  Say "endpoint $path status=$code2 head=$($txt.Substring(0, [Math]::Min(300, $txt.Length)))"
 }
 Shot-Full '30-after-sale' | Out-Null
 Say 'DONE'
