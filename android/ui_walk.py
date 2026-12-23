@@ -217,14 +217,19 @@ def main():
                 break
             time.sleep(5)
     print("[device]", device or "NOT FOUND")
+    published = False
     if device:
         with open(f"{OUT}/device-code.txt", "w") as f:
             f.write(device + "\n")
-        publish(DEVICE_FILE, device + "\n", "ci: device code for this run")
+        published = publish(DEVICE_FILE, device + "\n", "ci: device code for this run")
+    if device and not published:
+        # no point waiting: nobody can issue a licence for a code that never
+        # left this machine
+        print("[act] device code could not be published - stopping instead of waiting")
 
     # activation gate: phone, then the issued code, then the button
     code = os.environ.get("SHO_CODE", "").strip()
-    if not code and device:
+    if not code and device and published:
         deadline = time.time() + WAIT_MIN * 60
         while time.time() < deadline:
             code = read_code()

@@ -1,5 +1,9 @@
 name: android-offline-core
 
+# the walk publishes the live device code and reads the licence code back
+permissions:
+  contents: write
+
 # The offline Android app with the Rust core inside it.
 #
 # Builds libsho_core_jni.so for the four ABIs from the shared sho-core, packs it
@@ -143,7 +147,7 @@ jobs:
       - name: The app must load the core on a real Android image
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          SHO_GH_TOKEN: ${{ secrets.SHO_SRC_TOKEN }}
+          SHO_GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHO_REPO: sho-online/sho-build
           SHO_WAIT_MIN: '45'
         with:
