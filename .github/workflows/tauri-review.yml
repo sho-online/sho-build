@@ -1,0 +1,69 @@
+name: tauri-review
+# The Tauri setup (sho-setup.exe) is the installer that ships. This reviews it on
+# a real Windows runner: the interactive screens, the silent install, the app and
+# its licence gate, and the silent uninstall. Give it a setup exe URL, or let it
+# build one from the current sho-rust HEAD.
+on:
+  workflow_dispatch:
+    inputs:
+      setup_url:
+        description: 'URL of a sho-setup.exe to review (leave empty to build from source)'
+        required: false
+        default: ''
+
+jobs:
+  tauri:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the private source
+        shell: pwsh
+        run: |
+          git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+          Set-Location src
+          "head=$(git rev-parse --short HEAD) date=$((git log -1 --format=%cI))" | Tee-Object -FilePath $env:GITHUB_WORKSPACE\head.txt
+          Set-Location $env:GITHUB_WORKSPACE
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Download a published setup
+        if: ${{ inputs.setup_url != '' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path in | Out-Null
+          curl.exe -sSL -o in\sho-setup.exe "${{ inputs.setup_url }}"
+          "downloaded_bytes=$((Get-Item in\sho-setup.exe).Length)"
+
+      - name: Build the setup from source
+        if: ${{ inputs.setup_url == '' }}
+        shell: pwsh
+        run: |
+          Set-Location src
+          cargo build --release -p sho-app
+          cargo build --release -p sho-serve
+          New-Item -ItemType Directory -Force -Path sho-setup\payload | Out-Null
+          Copy-Item target\release\sho-app.exe sho-setup\payload\sho-app.exe -Force
+          Copy-Item target\release\sho-serve.exe sho-setup\payload\sho-serve.exe -Force
+          if (Test-Path sho-setup\icons\icon.ico) { Copy-Item sho-setup\icons\icon.ico sho-setup\payload\sho-offline.ico -Force }
+          curl.exe -sSL -o sho-setup\payload\MicrosoftEdgeWebView2Setup.exe https://go.microsoft.com/fwlink/p/?LinkId=2124703
+          "payload_bytes=$((Get-ChildItem sho-setup\payload | Measure-Object -Property Length -Sum).Sum)"
+          cargo build --release -p sho-setup
+          New-Item -ItemType Directory -Force -Path $env:GITHUB_WORKSPACE\in | Out-Null
+          Copy-Item target\release\sho-setup.exe $env:GITHUB_WORKSPACE\in\sho-setup.exe -Force
+          Set-Location $env:GITHUB_WORKSPACE
+          "built_bytes=$((Get-Item in\sho-setup.exe).Length)"
+
+      - name: Review it
+        shell: pwsh
+        run: |
+          .\scripts\review-tauri.ps1 -Setup .\in\sho-setup.exe -Dest 'D:\ShoTauri'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-tauri
+          path: |
+            review-out/tauri/**
+            head.txt
