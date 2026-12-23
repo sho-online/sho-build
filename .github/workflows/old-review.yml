@@ -1,0 +1,33 @@
+name: old-offline-review
+# The proven offline package (v31.50, old engine) end to end on real Windows.
+on:
+  push:
+    paths: ['old-trigger/**']
+  workflow_dispatch:
+
+jobs:
+  old:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the published offline package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path old | Out-Null
+          curl.exe -sSL -o old\Sho-Offline-Setup.exe https://github.com/sho-online/sho-downloads/releases/download/offline-31.46/Sho-Offline-Setup.exe
+          "downloaded_bytes=$((Get-Item old\Sho-Offline-Setup.exe).Length)"
+      - name: Review it
+        shell: pwsh
+        run: ./scripts/review-sho-old.ps1
+      - name: Keep the report visible
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path review-out\old\review-report.txt) { Get-Content review-out\old\review-report.txt } else { "no report" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-old
+          path: review-out/old/
+          if-no-files-found: warn
