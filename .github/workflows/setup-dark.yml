@@ -114,11 +114,12 @@ jobs:
         shell: pwsh
         run: |
           $p = Start-Process -FilePath 'D:\Sho\Uninstall.exe' -ArgumentList '/S' -PassThru -Wait
-          Start-Sleep -Seconds 2
+          Start-Sleep -Seconds 6
           "uninstall_exit=$($p.ExitCode) dir_left=$(Test-Path 'D:\Sho')"
           if (Test-Path 'D:\Sho') { throw 'silent uninstall left the folder behind' }
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: setup-dark
           path: |
