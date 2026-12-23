@@ -155,29 +155,31 @@ Say "login_ok=$($r.ok) body=$($r.body)"
 $r = PostJson '/api/products' @{ name = 'شاحن تجربة'; category = 'إكسسوارات'; barcode = '1001'; qty = 10; cost = 50; price = 100 } $sess
 Say "product_ok=$($r.ok) body=$($r.body)"
 $pid = $null
-try { if ($r.data.id) { $pid = $r.data.id } elseif ($r.data.product -and $r.data.product.id) { $pid = $r.data.product.id } } catch { }
-if (-not $pid) {
-  try { $pl = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/products" -WebSession $sess -TimeoutSec 30
-        $first = @($pl.products)[0]; if ($first) { $pid = $first.id } } catch { Say "products_list_error=$($_.Exception.Message)" }
-}
+try {
+  $pl = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/products" -WebSession $sess -TimeoutSec 30
+  $arr = @($pl.products)
+  if ($arr.Count -gt 0) {
+    Say ("products_first=" + (($arr[0] | ConvertTo-Json -Depth 3 -Compress)))
+    $pid = $arr[0].id
+  }
+} catch { Say "products_list_error=$($_.Exception.Message)" }
 Say "product_id=$pid"
 
 $r = PostJson '/api/sales' @{ productId = $pid; qty = 2; method = 'cash'; customer = 'زبون تجربة' } $sess
 Say "sale_ok=$($r.ok) body=$($r.body)"
 
-foreach ($p2 in @('/api/state', '/api/products', '/api/sales', '/api/reports/summary')) {
+foreach ($p2 in @('/api/bootstrap', '/api/products', '/api/sales', '/api/backup')) {
   try {
     $x = Invoke-RestMethod -Uri "http://127.0.0.1:$port$p2" -WebSession $sess -TimeoutSec 30
-    $cnt = ''
-    foreach ($k in @('products','sales','items')) { if ($x.$k) { $cnt = "$cnt $k=$(@($x.$k).Count)" } }
-    Say "get $p2 ok$cnt head=$(($x | ConvertTo-Json -Depth 3 -Compress).Substring(0, [Math]::Min(400, ($x | ConvertTo-Json -Depth 3 -Compress).Length)))"
+    $j = $x | ConvertTo-Json -Depth 2 -Compress
+    Say "get $p2 ok head=$($j.Substring(0, [Math]::Min(500, $j.Length)))"
   } catch {
     $d = ''; try { if ($_.ErrorDetails.Message) { $d = $_.ErrorDetails.Message } } catch { }
     Say "get $p2 error=$($_.Exception.Message) $d"
   }
 }
 
-foreach ($path in @('/api/backups','/__gate/api/update')) {
+foreach ($path in @('/__gate/api/update')) {
   $code2 = 0; $txt = ''
   try { $resp = Invoke-WebRequest -Uri "http://127.0.0.1:$port$path" -UseBasicParsing -WebSession $sess -TimeoutSec 20; $code2 = [int]$resp.StatusCode; $txt = $resp.Content } catch { $code2 = [int]$_.Exception.Response.StatusCode }
   Say "endpoint $path status=$code2 head=$($txt.Substring(0, [Math]::Min(300, $txt.Length)))"
