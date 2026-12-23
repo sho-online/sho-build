@@ -154,15 +154,15 @@ Say "login_ok=$($r.ok) body=$($r.body)"
 
 $r = PostJson '/api/products' @{ name = 'شاحن تجربة'; category = 'إكسسوارات'; barcode = '1001'; qty = 10; cost = 50; price = 100 } $sess
 Say "product_ok=$($r.ok) body=$($r.body)"
-$pid = $null
+$prodId = $null
 try {
   $bs = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/bootstrap" -WebSession $sess -TimeoutSec 30
   $arr = @($bs.state.products)
-  if ($arr.Count -gt 0) { $pid = $arr[0].id; Say ("product_from_bootstrap=" + $arr[0].id + " name=" + $arr[0].name + " price=" + $arr[0].price + " qty=" + $arr[0].qty) }
+  if ($arr.Count -gt 0) { $prodId = $arr[0].id; Say ("product_from_bootstrap=" + $arr[0].id + " name=" + $arr[0].name + " price=" + $arr[0].price + " qty=" + $arr[0].qty) }
 } catch { Say "bootstrap_error=$($_.Exception.Message)" }
-Say "product_id=$pid"
+Say "product_id=$prodId"
 
-$r = PostJson '/api/sales' @{ productId = $pid; qty = 2; method = 'cash'; customer = 'زبون تجربة' } $sess
+$r = PostJson '/api/sales' @{ productId = $prodId; qty = 2; method = 'cash'; customer = 'زبون تجربة' } $sess
 Say "sale_ok=$($r.ok) body=$($r.body)"
 
 foreach ($p2 in @('/api/bootstrap', '/api/backup')) {
