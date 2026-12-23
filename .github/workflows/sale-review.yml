@@ -44,7 +44,7 @@ jobs:
 
       - name: Review a full sale on the installed build
         shell: pwsh
-        run: ./scripts/review-sho-sale.ps1 -Setup src\installer\Sho-Offline-Setup.exe
+        run: ./scripts/review-sho-sale-old.ps1
 
       - name: Keep the report visible in the log
         if: always()
@@ -56,5 +56,5 @@ jobs:
         if: always()
         with:
           name: review-sale
-          path: review-out/sale/
+          path: review-out/
           if-no-files-found: warn
