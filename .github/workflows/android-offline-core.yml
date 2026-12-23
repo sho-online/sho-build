@@ -184,6 +184,11 @@ jobs:
           script: |
             set -e
             adb install -r out/Sho-Android-offline-core.apk
+            # Set the phone width BEFORE the app starts. Changing density under a running
+            # WebView is not the same thing as running on a 360dp phone, and the difference
+            # is exactly what "does the layout drift?" turns on.
+            adb shell wm density "${SHO_DPI:-480}" || true
+            sleep 3
             adb shell am start -W -n com.sho.accounts/com.sho.app.MainActivity
             sleep 12
             adb logcat -d -s ShoCore:I | tee core.log
