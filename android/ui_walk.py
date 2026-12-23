@@ -32,7 +32,9 @@ WAIT_MIN = int(os.environ.get("SHO_WAIT_MIN", "45"))
 DEVICE_FILE = "android/device_code.txt"
 CODE_FILE = "android/code.txt"
 # the number the walk types in the gate; the licence is issued for the same one
-ACTIVATION_PHONE = os.environ.get("SHO_PHONE", "01000000001")
+# the licence for the test device is registered under this number; the gate
+# refuses a code whose number does not match it ("الرقم مش مطابق للرخصة")
+ACTIVATION_PHONE = os.environ.get("SHO_PHONE", "01234567890")
 
 
 def adb(*args, **kw):
