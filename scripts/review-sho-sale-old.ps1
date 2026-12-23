@@ -168,6 +168,12 @@ Say "sale_ok=$($r.ok) body=$($r.body)"
 foreach ($p2 in @('/api/bootstrap', '/api/backup')) {
   try {
     $x = Invoke-RestMethod -Uri "http://127.0.0.1:$port$p2" -WebSession $sess -TimeoutSec 30
+    if ($p2 -eq '/api/bootstrap') {
+      ($x | ConvertTo-Json -Depth 8) | Set-Content -Path (Join-Path $out 'bootstrap-after.json') -Encoding UTF8
+      $srow = @($x.state.sales)
+      Say ("sales_count=" + $srow.Count + " salesTotal=" + $x.state.salesTotal)
+      if ($srow.Count -gt 0) { Say ("sale_first=" + ($srow[0] | ConvertTo-Json -Depth 4 -Compress)) }
+    }
     $j = $x | ConvertTo-Json -Depth 2 -Compress
     Say "get $p2 ok head=$($j.Substring(0, [Math]::Min(500, $j.Length)))"
   } catch {
