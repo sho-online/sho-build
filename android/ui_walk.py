@@ -82,6 +82,22 @@ def screen_width():
     return int(m.group(1)) if m else 0
 
 
+def screen_size():
+    out = adb("shell", "wm", "size").stdout
+    m = re.search(r"Override size:\s*(\d+)x(\d+)", out) or re.search(r"(\d+)x(\d+)", out)
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def tap_frac(fx, fy):
+    """Tap by position as a fraction of the screen, so the same script works on a
+    320x640 AVD and on a real 1080x1920 phone."""
+    w, h = screen_size()
+    x, y = int(w * fx), int(h * fy)
+    adb("shell", "input", "tap", str(x), str(y))
+    print(f"[tap] frac {fx:.3f},{fy:.3f} -> {x},{y}")
+    time.sleep(0.8)
+
+
 def show(label):
     nodes = dump()
     print(f"[screen] {label}: " + " | ".join(n["text"] for n in nodes)[:900])
@@ -264,8 +280,7 @@ def main():
         # node, not EditTexts, so the fields are tapped by their place on the
         # 320x640 screen (see shots/01-start.png) and typed into with `input
         # text`, which goes to the focused field.
-        adb("shell", "input", "tap", "160", "405")
-        time.sleep(0.8)
+        tap_frac(0.5, 0.620)   # the phone field, measured on the activation page
         type_text(ACTIVATION_PHONE)
         # Tab moves the web form's focus to the next field: tapping by place
         # missed it once the on-screen keyboard had shifted the page
@@ -274,7 +289,7 @@ def main():
         type_text(code.replace("-", ""))
         shot("02-code-filled")
         if not tap_text("فعّل الجهاز"):
-            adb("shell", "input", "tap", "160", "548")
+            tap_frac(0.5, 0.838)
         time.sleep(10)
         shot("03-after-activation")
         show("after activation")
