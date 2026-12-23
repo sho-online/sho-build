@@ -151,6 +151,9 @@ def read_code():
             got = base64.b64decode(api(CODE_FILE)["content"]).decode().strip()
             if got and got.lower() != "none" and "-" in got:
                 return got
+            # the API answered: "none" means no code has been issued yet, and a
+            # cached raw.githubusercontent copy must not be allowed to stand in
+            return ""
         except Exception as e:
             print("[code] api:", e)
     try:
@@ -248,11 +251,14 @@ def main():
         adb("shell", "input", "tap", "160", "405")
         time.sleep(0.8)
         type_text(ACTIVATION_PHONE)
-        adb("shell", "input", "tap", "160", "480")
-        time.sleep(0.8)
+        # Tab moves the web form's focus to the next field: tapping by place
+        # missed it once the on-screen keyboard had shifted the page
+        adb("shell", "input", "keyevent", "61")
+        time.sleep(0.6)
         type_text(code.replace("-", ""))
         shot("02-code-filled")
-        adb("shell", "input", "tap", "160", "548")
+        if not tap_text("فعّل الجهاز"):
+            adb("shell", "input", "tap", "160", "548")
         time.sleep(10)
         shot("03-after-activation")
         show("after activation")
@@ -263,6 +269,11 @@ def main():
         show("after verify")
     else:
         print("[act] no activation code arrived in time")
+        return
+
+    gate = " ".join(n["text"] for n in dump())
+    if "لسه مش مفعّل" in gate or "كود التفعيل (من المالك)" in gate:
+        print("[act] the gate is still up - activation did not take")
         return
 
     # first run: name / phone / password. The page is a web form, so Tab walks
