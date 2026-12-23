@@ -175,7 +175,11 @@ jobs:
           # 640x1280 framebuffer). Density then sets the dp width: 480dpi = 360dp.
           profile: pixel_5
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel auto
+          # -skin sets the screen at boot. wm size at runtime produced a 640x1280 framebuffer
+          # that is not a phone; the skin is the supported way. Density is then set at runtime
+          # (480dpi on 1080px = 360dp) and the device keeps its usual identity, so the
+          # licence issued for this device still verifies.
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel auto -skin 1080x1920
           emulator-boot-timeout: 900
           script: |
             set -e
