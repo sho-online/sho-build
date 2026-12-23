@@ -3,6 +3,8 @@ name: sale-review
 # account, a product, a sale, reports, the backup button, the update button,
 # lock and unlock. Dispatched by hand because it waits for an activation code.
 on:
+  push:
+    paths: ['sale-trigger/**']
   workflow_dispatch:
 
 jobs:
