@@ -10,6 +10,10 @@ on:
         description: 'URL of a sho-setup.exe to review (leave empty to build from source)'
         required: false
         default: ''
+      artifact_run_id:
+        description: 'setup-dark run id whose artifact holds sho-setup.exe (wins over building)'
+        required: false
+        default: ''
 
 jobs:
   tauri:
@@ -28,6 +32,15 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Take the setup out of a setup-dark artifact
+        if: ${{ inputs.artifact_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: setup-dark
+          run-id: ${{ inputs.artifact_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: art
+
       - name: Download a published setup
         if: ${{ inputs.setup_url != '' }}
         shell: pwsh
@@ -37,7 +50,7 @@ jobs:
           "downloaded_bytes=$((Get-Item in\sho-setup.exe).Length)"
 
       - name: Build the setup from source
-        if: ${{ inputs.setup_url == '' }}
+        if: ${{ inputs.setup_url == '' && inputs.artifact_run_id == '' }}
         shell: pwsh
         run: |
           Set-Location src
@@ -55,10 +68,19 @@ jobs:
           Set-Location $env:GITHUB_WORKSPACE
           "built_bytes=$((Get-Item in\sho-setup.exe).Length)"
 
+      - name: Locate the setup
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -Filter sho-setup.exe | Where-Object { $_.FullName -notmatch 'node_modules' } | Select-Object -First 1
+          if (-not $exe) { throw 'no sho-setup.exe found' }
+          "setup=$($exe.FullName) bytes=$($exe.Length)" | Tee-Object -FilePath setup-path.txt
+
       - name: Review it
         shell: pwsh
         run: |
-          .\scripts\review-tauri.ps1 -Setup .\in\sho-setup.exe -Dest 'D:\ShoTauri'
+          $line = (Get-Content setup-path.txt | Select-String 'setup=').ToString()
+          $exe = ($line -split 'setup=')[1] -replace ' bytes=.*$',''
+          .\scripts\review-tauri.ps1 -Setup $exe -Dest 'D:\ShoTauri'
 
       - uses: actions/upload-artifact@v4
         if: always()
