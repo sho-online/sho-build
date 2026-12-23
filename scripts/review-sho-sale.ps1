@@ -64,9 +64,9 @@ $deadline = (Get-Date).AddMinutes(20)
 while ((Get-Date) -lt $deadline) {
   Start-Sleep -Seconds 20
   try {
-    $msgs = Invoke-RestMethod -Uri "$Ntfy/json?poll=1&since=30m" -TimeoutSec 20
-    foreach ($m in $msgs) {
-      $t = "$($m.message)".Trim()
+    $raw = (Invoke-WebRequest -Uri "$Ntfy/text?poll=1&since=30m" -UseBasicParsing -TimeoutSec 20).Content
+    foreach ($l in ($raw -split "`n")) {
+      $t = $l.Trim()
       if ($t -match '^code\s+') { $line = $t; break }
     }
   } catch { }
