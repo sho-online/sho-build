@@ -220,6 +220,7 @@ if (Test-Path 'D:\Sho\Uninstall.exe') {
   if (-not $done) { Say 'silent_uninstall_hung=true'; Shot-Full '11-silent-uninstall-hung' | Out-Null; Stop-Process -Id $su.Id -Force -ErrorAction SilentlyContinue }
 } else { Say 'silent_uninstall_no_uninstaller' }
 Start-Sleep -Seconds 2
+if (Test-Path 'D:\Sho') { Get-ChildItem 'D:\Sho' -Recurse -ErrorAction SilentlyContinue | ForEach-Object { Say "silent_uninstall_left $($_.FullName)" } }
 Say "final_dir=$(Test-Path 'D:\Sho') final_desktop_lnks=$((Get-Shortcuts '' | Where-Object { $_.Path -match 'Desktop' }).Count) final_startmenu=$((Get-Shortcuts 'Sho').Count) final_keys=$((Get-UninstallKeys 'ShoOffline').Count)"
 Get-Process sho-app, sho-serve -ErrorAction SilentlyContinue | ForEach-Object { Say "still_running $($_.ProcessName) $($_.Id)" }
 Say 'DONE'

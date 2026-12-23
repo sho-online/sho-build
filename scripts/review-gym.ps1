@@ -73,8 +73,11 @@ foreach ($d in @("$env:LOCALAPPDATA\GymFit", "$env:ProgramFiles\GymFit", "$env:P
     Get-ChildItem $d -ErrorAction SilentlyContinue | ForEach-Object { Say "  top '$($_.Name)' $($_.Length)" }
   }
 }
-Say "== shortcuts"
-foreach ($s in (Get-Shortcuts 'Gym')) { Say "shortcut path='$($s.Path)' target='$($s.Target)' bytes=$($s.Bytes)" }
+Say "== shortcuts (every desktop link, then the start menu)"
+foreach ($s in (Get-Shortcuts '' | Where-Object { $_.Path -match 'Desktop' })) { Say "desktop_lnk path='$($s.Path)' target='$($s.Target)' bytes=$($s.Bytes)" }
+foreach ($s in (Get-Shortcuts '' | Where-Object { $_.Path -notmatch 'Desktop' })) { if ($s.Path -match 'Gym|شو|SHO') { Say "startmenu_lnk path='$($s.Path)' target='$($s.Target)' bytes=$($s.Bytes)" } }
+Say "== start menu folders"
+Get-ChildItem (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Say "startmenu_dir $($_.Name)" }
 Say "== uninstall registry"
 foreach ($k in (Get-UninstallKeys 'GymFit')) {
   Say "uninstall_key=$($k.Key)"
@@ -163,6 +166,7 @@ if ($key -and $key.UninstallString) {
 
 Start-Sleep -Seconds 3
 Say "after_uninstall_localappdata=$(Test-Path "$env:LOCALAPPDATA\GymFit")"
+if (Test-Path "$env:LOCALAPPDATA\GymFit") { Get-ChildItem "$env:LOCALAPPDATA\GymFit" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { Say "gym_left_behind $($_.FullName)" } }
 Say "after_uninstall_programfiles=$(Test-Path "$env:ProgramFiles\GymFit")"
 Say "after_uninstall_shortcuts=$((Get-Shortcuts 'Gym').Count)"
 Say "after_uninstall_keys=$((Get-UninstallKeys 'GymFit').Count)"
