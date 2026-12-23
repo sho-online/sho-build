@@ -26,9 +26,8 @@ on:
       dpi:
         description: screen density after the walk switches to 1080x1920 (480 = a 360dp phone)
         default: '480'
-  push:
-    branches: [main]
-    paths: ['.github/workflows/android-offline-core.yml']
+  # no push trigger on purpose: editing this file used to start a run that
+  # cancelled the walk already in flight (concurrency: cancel-in-progress)
 
 concurrency:
   group: android-offline-core
