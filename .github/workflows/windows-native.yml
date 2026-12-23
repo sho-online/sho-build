@@ -158,6 +158,12 @@ jobs:
           "final_screens=$($hashes.Count) final_distinct=$final" | Out-Host
           if ($final -ne $hashes.Count) { "duplicate_screens=true ($final distinct of $($hashes.Count))" | Tee-Object -FilePath numbers-win.txt -Append; Write-Host "::warning::two captured screens are identical ($final distinct of $($hashes.Count))" }
 
+      - name: Installer diagnostics
+        shell: pwsh
+        run: |
+          $f = Join-Path $env:TEMP 'sho-wizard.log'
+          if (Test-Path $f) { Get-Content $f } else { "no sho-wizard.log" }
+
       - name: Activation gate is the first screen
         working-directory: src
         shell: pwsh
