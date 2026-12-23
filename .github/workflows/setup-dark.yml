@@ -88,6 +88,8 @@ jobs:
           Start-Sleep -Seconds 3
           Shot 's4-finish.png' | Out-Null
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          $f = Join-Path $env:TEMP 'sho-setup-ui.log'
+          if (Test-Path $f) { Get-Content $f } else { "ui_never_loaded" }
 
       - name: Silent install lands in one shot
         working-directory: src
