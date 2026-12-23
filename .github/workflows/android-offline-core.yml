@@ -23,6 +23,9 @@ on:
       phone:
         description: the phone the trial licence is registered under
         default: '01234567890'
+      dpi:
+        description: screen density after the walk switches to 1080x1920 (480 = a 360dp phone)
+        default: '480'
   push:
     branches: [main]
     paths: ['.github/workflows/android-offline-core.yml']
@@ -163,6 +166,7 @@ jobs:
           SHO_REPO: sho-online/sho-build
           SHO_WAIT_MIN: '45'
           SHO_PHONE: ${{ github.event.inputs.phone || '01234567890' }}
+          SHO_DPI: ${{ github.event.inputs.dpi || '480' }}
         with:
           api-level: 30
           arch: x86_64

@@ -35,6 +35,8 @@ CODE_FILE = "android/code.txt"
 # the licence for the test device is registered under this number; the gate
 # refuses a code whose number does not match it ("الرقم مش مطابق للرخصة")
 ACTIVATION_PHONE = os.environ.get("SHO_PHONE", "01234567890")
+# 480dpi on a 1080px screen is the 360dp phone width the shop asked for
+DPI = os.environ.get("SHO_DPI", "480")
 
 
 def adb(*args, **kw):
@@ -72,9 +74,19 @@ def dump():
     return nodes
 
 
+def screen_width():
+    out = adb("shell", "wm", "size").stdout
+    m = re.search(r"(\d+)x(\d+)", out)
+    return int(m.group(1)) if m else 0
+
+
 def show(label):
     nodes = dump()
     print(f"[screen] {label}: " + " | ".join(n["text"] for n in nodes)[:900])
+    w = screen_width()
+    if w and nodes:
+        right = max(n["x"] for n in nodes)
+        print(f"[layout] {label}: screen_width={w} widest_node_centre={right} overflow={'yes' if right > w else 'no'}")
     return nodes
 
 
@@ -310,7 +322,7 @@ def main():
     # 320x640 screen the page overflows sideways so element centres fall outside
     # the viewport and taps miss. Switch to a real phone size before walking.
     adb("shell", "wm", "size", "1080x1920")
-    adb("shell", "wm", "density", "420")
+    adb("shell", "wm", "density", DPI)
     time.sleep(4)
     shot("09-phone-size")
     show("phone size")
