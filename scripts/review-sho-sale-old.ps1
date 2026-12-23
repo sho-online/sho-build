@@ -121,8 +121,34 @@ function PostJson([string]$path, $obj, $sess) {
 }
 
 $sess = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-$r = PostJson '/api/setup' @{ name = 'إسلام طارق'; phone = $phone; password = 'secret1' } $sess
-Say "setup_ok=$($r.ok) body=$($r.body)"
+
+Say "== read the setup contract out of the installed app"
+$appDir = Join-Path $env:LOCALAPPDATA 'Programs\Sho Offline'
+$wjs = Get-ChildItem -Path $appDir -Recurse -Filter 'worker.js' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($wjs) {
+  Say "worker_file=$($wjs.FullName) bytes=$($wjs.Length)"
+  $txt = Get-Content -Path $wjs.FullName -Raw -Encoding UTF8
+  $i = $txt.IndexOf('async function handleSetup')
+  if ($i -lt 0) { $i = $txt.IndexOf('handleSetup') }
+  if ($i -ge 0) { Say ("setup_src=" + $txt.Substring($i, [Math]::Min(700, $txt.Length - $i)).Replace("`r", ' ').Replace("`n", ' ')) }
+  $j = $txt.IndexOf('اسم المحل')
+  if ($j -ge 0) { Say ("setup_msg_ctx=" + $txt.Substring([Math]::Max(0, $j - 500), 700).Replace("`r", ' ').Replace("`n", ' ')) }
+} else { Say "worker_file=not_found" }
+
+$variants = @(
+  @{ shop = 'محل تجربة'; name = 'إسلام طارق'; phone = $phone; password = 'secret1' },
+  @{ shopName = 'محل تجربة'; name = 'إسلام طارق'; phone = $phone; password = 'secret1' },
+  @{ storeName = 'محل تجربة'; name = 'إسلام طارق'; phone = $phone; password = 'secret1' },
+  @{ store = 'محل تجربة'; name = 'إسلام طارق'; phone = $phone; password = 'secret1' },
+  @{ name = 'إسلام طارق'; shop_name = 'محل تجربة'; phone = $phone; password = 'secret1' },
+  @{ name = 'إسلام طارق'; phone = $phone; password = 'secret1' }
+)
+foreach ($v in $variants) {
+  $r = PostJson '/api/setup' $v $sess
+  $b = ($r.body -replace '\\u([0-9a-fA-F]{4})', { [char][Convert]::ToInt32($args[0].Groups[1].Value, 16) })
+  Say "setup_try=$($v.Keys -join ',') ok=$($r.ok) body=$b"
+  if ($r.ok) { break }
+}
 $r = PostJson '/api/login' @{ phone = $phone; password = 'secret1' } $sess
 Say "login_ok=$($r.ok) body=$($r.body)"
 
