@@ -1,0 +1,109 @@
+name: tauri-shortcut-diag
+# Does the Tauri setup create its shortcuts during a SILENT install, and if so
+# where? Looks in every place Windows could put them, and checks that the shell
+# folder lookups and the PowerShell the installer spawns actually work in the
+# session a silent install runs in.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'setup-dark run id whose artifact holds sho-setup.exe'
+        required: true
+        default: '51435717887'
+
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup-dark
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: art
+
+      - name: Session and shell folders
+        shell: pwsh
+        run: |
+          "user=$env:USERNAME computer=$env:COMPUTERNAME session=$((Get-Process -Id $PID).SessionId)"
+          "GetFolderPath_Desktop=$([Environment]::GetFolderPath('Desktop'))"
+          "GetFolderPath_Programs=$([Environment]::GetFolderPath('Programs'))"
+          $ws = New-Object -ComObject WScript.Shell
+          "SpecialFolders_Desktop=$($ws.SpecialFolders('Desktop'))"
+          "SpecialFolders_Programs=$($ws.SpecialFolders('Programs'))"
+          "SpecialFolders_AllUsersDesktop=$($ws.SpecialFolders('AllUsersDesktop'))"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $r = & powershell -NoProfile -NonInteractive -Command "[Environment]::GetFolderPath('Desktop')"
+          $sw.Stop()
+          "spawned_powershell_ms=$([math]::Round($sw.Elapsed.TotalMilliseconds,0)) output=$r"
+
+      - name: Silent install
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem art -Recurse -Filter sho-setup.exe | Select-Object -First 1
+          "setup=$($setup.FullName) bytes=$($setup.Length)"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S','/D=D:\ShoDiag' -PassThru -Wait
+          $sw.Stop()
+          "silent_exit=$($p.ExitCode) seconds=$([math]::Round($sw.Elapsed.TotalSeconds,1))"
+          Start-Sleep -Seconds 3
+
+      - name: Where did the shortcuts go
+        shell: pwsh
+        run: |
+          $places = [ordered]@{
+            'user_desktop'        = [Environment]::GetFolderPath('Desktop')
+            'public_desktop'      = 'C:\Users\Public\Desktop'
+            'user_programs'       = [Environment]::GetFolderPath('Programs')
+            'all_users_programs'  = 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs'
+            'install_dir'         = 'D:\ShoDiag'
+          }
+          foreach ($k in $places.Keys) {
+            $path = $places[$k]
+            $exists = Test-Path $path
+            $lnks = @()
+            if ($exists) { $lnks = @(Get-ChildItem $path -Filter *.lnk -ErrorAction SilentlyContinue) }
+            "place=$k path=$path exists=$exists lnk_count=$($lnks.Count)"
+            foreach ($l in $lnks) { "  lnk=$($l.FullName)" }
+          }
+          "== every shortcut on the box that mentions Sho"
+          $roots = @('C:\Users', 'C:\ProgramData\Microsoft\Windows\Start Menu', 'C:\Users\Public')
+          foreach ($r in $roots) {
+            Get-ChildItem $r -Recurse -Filter *.lnk -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -match 'شو|Sho' } |
+              ForEach-Object { "found=$($_.FullName)" }
+          }
+          "== uninstall entry"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShoOffline'
+          if (Test-Path $key) {
+            $props = Get-ItemProperty $key
+            "uninstall_key=yes name=$($props.DisplayName) version=$($props.DisplayVersion) location=$($props.InstallLocation)"
+          } else { 'uninstall_key=no' }
+          "== installed files"
+          if (Test-Path 'D:\ShoDiag') { Get-ChildItem 'D:\ShoDiag' -Recurse | ForEach-Object { "file=$($_.FullName)" } }
+
+      - name: Silent uninstall, then look again
+        shell: pwsh
+        run: |
+          $un = 'D:\ShoDiag\Uninstall.exe'
+          if (Test-Path $un) {
+            $p = Start-Process -FilePath $un -ArgumentList '/S' -PassThru -Wait
+            "uninstall_exit=$($p.ExitCode)"
+          } else { 'uninstaller_missing' }
+          foreach ($i in 1..6) {
+            Start-Sleep -Seconds 3
+            "t=$($i*3)s dir_left=$(Test-Path 'D:\ShoDiag')"
+          }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ShoOffline'
+          "key_left=$(Test-Path $key)"
+          "desktop_lnk_left=$(Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'شو — نسخة الأوفلاين.lnk'))"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tauri-shortcut-diag
+          path: |
+            art/**/*.png
