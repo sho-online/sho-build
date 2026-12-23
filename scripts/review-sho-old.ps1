@@ -20,7 +20,7 @@ Say "webview2=$(WebView2-Installed)"
 Say "== baseline"
 Say "pre_installdir=$(Test-Path 'D:\Sho')"
 Say "pre_desktop_lnks=$((Get-Shortcuts '' | Where-Object { $_.Path -match 'Desktop' }).Count)"
-Say "pre_uninstall_keys=$((Get-UninstallKeys 'Sho').Count)"
+Say "pre_uninstall_keys=$((Get-UninstallKeys 'شو|ShoOffline|^Sho$').Count)"
 
 Say "== interactive install"
 $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -43,10 +43,13 @@ while ($step -lt 10) {
   $h = Shot $name $cur.Handle
   if ($cur.Title -ne $last) { Dump-Uia $cur.Handle $name 6 | Out-Null; $last = $cur.Title }
   Say "step=$step title='$($cur.Title)'"
-  if (Test-Path 'D:\Sho') { Start-Sleep -Seconds 2 }
-  [void](Focus-Window $cur.Handle)
-  Send-Keys '{ENTER}' 1800
-  Start-Sleep -Seconds 2
+  $clicked = $false
+  foreach ($label in @('تثبيت', 'تسطيب', 'التالي', 'التالى', 'متابعة', 'Install', 'Next')) {
+    $b = Find-ByName $label $cur.Handle
+    if ($b) { if (Invoke-Element $b) { Say "clicked='$label'"; $clicked = $true; break } }
+  }
+  if (-not $clicked) { [void](Focus-Window $cur.Handle); Send-Keys '{ENTER}' 1800 }
+  Start-Sleep -Seconds 3
   if ($p.HasExited) { Say "installer_exited_at=$step exit=$($p.ExitCode)"; break }
 }
 $sw.Stop()
@@ -65,7 +68,7 @@ Say "== shortcuts"
 foreach ($s in (Get-Shortcuts '' | Where-Object { $_.Path -match 'Desktop' -and ($_.Path -match 'Sho|شو' -or $_.Target -match 'Sho') })) { Say "desktop_lnk path='$($s.Path)' target='$($s.Target)'" }
 foreach ($s in (Get-Shortcuts '' | Where-Object { $_.Path -notmatch 'Desktop' -and ($_.Path -match 'SHO|Sho|شو') })) { Say "startmenu_lnk path='$($s.Path)' target='$($s.Target)'" }
 Say "== uninstall registry"
-foreach ($k in (Get-UninstallKeys 'Sho')) { Say "key=$($k.Key) name='$($k.DisplayName)' ver='$($k.Version)' uninstall='$($k.UninstallString)'" }
+foreach ($k in (Get-UninstallKeys 'شو|ShoOffline|^Sho$')) { Say "key=$($k.Key) name='$($k.DisplayName)' ver='$($k.Version)' uninstall='$($k.UninstallString)'" }
 
 Say "== open it from the shortcut"
 $lnk = Get-Shortcuts '' | Where-Object { $_.Path -match 'Desktop' -and ($_.Path -match 'Sho|شو' -or $_.Target -match 'Sho') } | Select-Object -First 1
@@ -91,7 +94,7 @@ if ($lnk) {
 }
 
 Say "== uninstall"
-$un = Get-UninstallKeys 'Sho' | Select-Object -First 1
+$un = Get-UninstallKeys 'شو|ShoOffline|^Sho$' | Select-Object -First 1
 $unExe = $null
 if ($un -and $un.UninstallString) {
   $unExe = $un.UninstallString
@@ -120,6 +123,6 @@ if ($unExe -and (Test-Path $unExe)) {
 }
 Say "after_uninstall_dir=$(Test-Path 'D:\Sho')"
 Say "after_uninstall_desktop_lnks=$((Get-Shortcuts '' | Where-Object { $_.Path -match 'Desktop' -and ($_.Path -match 'Sho|شو') }).Count)"
-Say "after_uninstall_keys=$((Get-UninstallKeys 'Sho').Count)"
+Say "after_uninstall_keys=$((Get-UninstallKeys 'شو|ShoOffline|^Sho$').Count)"
 if (Test-Path 'D:\Sho') { Get-ChildItem 'D:\Sho' -ErrorAction SilentlyContinue | ForEach-Object { Say "left_behind $($_.FullName)" } }
 Say 'DONE'
