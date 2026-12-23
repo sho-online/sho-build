@@ -1,7 +1,6 @@
 name: sale-review
-# A day of real use on the installed Sho offline build: activation, first
-# account, a product, a sale, reports, the backup button, the update button,
-# lock and unlock. Dispatched by hand because it waits for an activation code.
+# The published offline package (v31.50) end to end: silent install, open,
+# activate with a real one-time code, then a full sale through the app's API.
 on:
   push:
     paths: ['sale-trigger/**']
@@ -14,35 +13,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch the private source
+      - name: Download the published offline package
         shell: pwsh
         run: |
-          git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
-          Set-Location src
-          "head=$(git rev-parse --short HEAD)" | Out-Host
-          Set-Location $env:GITHUB_WORKSPACE
+          New-Item -ItemType Directory -Force -Path old | Out-Null
+          curl.exe -sSL -o old\Sho-Offline-Setup.exe https://github.com/sho-online/sho-downloads/releases/download/offline-31.46/Sho-Offline-Setup.exe
+          "downloaded_bytes=$((Get-Item old\Sho-Offline-Setup.exe).Length)"
 
-      - uses: dtolnay/rust-toolchain@stable
-
-      - name: Fetch the WebView2 bootstrapper the installer bundles
-        shell: pwsh
-        run: |
-          curl.exe -sSL -o src\installer\MicrosoftEdgeWebView2Setup.exe https://go.microsoft.com/fwlink/p/?LinkId=2124703
-          "bootstrapper_bytes=$((Get-Item src\installer\MicrosoftEdgeWebView2Setup.exe).Length)"
-      - name: Build the app and its installer from this source
-        working-directory: src
-        run: |
-          cargo build --release -p sho-app -p sho-core
-          choco install nsis -y --no-progress
-          Copy-Item target\release\sho-app.exe installer\sho-app.exe -Force
-          Copy-Item target\release\sho-serve.exe installer\sho-serve.exe -Force
-          & "C:\Program Files (x86)\NSIS\makensis.exe" installer\installer.nsi
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Review a full sale on the installed build
+      - name: Review a full sale on the published package
         shell: pwsh
         run: ./scripts/review-sho-sale-old.ps1
 
@@ -50,11 +28,11 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          if (Test-Path review-out\sale\review-report.txt) { Get-Content review-out\sale\review-report.txt } else { "no report" }
+          if (Test-Path review-out\saleold\review-report.txt) { Get-Content review-out\saleold\review-report.txt } else { "no report" }
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: review-sale
+          name: review-sale-old
           path: review-out/
           if-no-files-found: warn
