@@ -156,19 +156,16 @@ $r = PostJson '/api/products' @{ name = 'شاحن تجربة'; category = 'إك�
 Say "product_ok=$($r.ok) body=$($r.body)"
 $pid = $null
 try {
-  $pl = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/products" -WebSession $sess -TimeoutSec 30
-  $arr = @($pl.products)
-  if ($arr.Count -gt 0) {
-    Say ("products_first=" + (($arr[0] | ConvertTo-Json -Depth 3 -Compress)))
-    $pid = $arr[0].id
-  }
-} catch { Say "products_list_error=$($_.Exception.Message)" }
+  $bs = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/bootstrap" -WebSession $sess -TimeoutSec 30
+  $arr = @($bs.state.products)
+  if ($arr.Count -gt 0) { $pid = $arr[0].id; Say ("product_from_bootstrap=" + $arr[0].id + " name=" + $arr[0].name + " price=" + $arr[0].price + " qty=" + $arr[0].qty) }
+} catch { Say "bootstrap_error=$($_.Exception.Message)" }
 Say "product_id=$pid"
 
 $r = PostJson '/api/sales' @{ productId = $pid; qty = 2; method = 'cash'; customer = 'زبون تجربة' } $sess
 Say "sale_ok=$($r.ok) body=$($r.body)"
 
-foreach ($p2 in @('/api/bootstrap', '/api/products', '/api/sales', '/api/backup')) {
+foreach ($p2 in @('/api/bootstrap', '/api/backup')) {
   try {
     $x = Invoke-RestMethod -Uri "http://127.0.0.1:$port$p2" -WebSession $sess -TimeoutSec 30
     $j = $x | ConvertTo-Json -Depth 2 -Compress
