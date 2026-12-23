@@ -58,6 +58,21 @@ if (Test-Path $Dest) {
   Say "installed_bytes=$sz"
 }
 
+Say '== every place a shortcut could land'
+$places = [ordered]@{
+  'user_desktop'       = [Environment]::GetFolderPath('Desktop')
+  'public_desktop'     = 'C:\Users\Public\Desktop'
+  'user_programs'      = [Environment]::GetFolderPath('Programs')
+  'all_users_programs' = 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs'
+}
+foreach ($k in $places.Keys) {
+  $path = $places[$k]
+  $lnks = @()
+  if (Test-Path $path) { $lnks = @(Get-ChildItem $path -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'شو|Sho' }) }
+  Say "shortcut_place=$k found=$($lnks.Count)"
+  foreach ($l in $lnks) { Say "  shortcut=$($l.FullName)" }
+}
+
 Say '== shortcuts and uninstall registry'
 $short = Get-Shortcuts 'شو'
 Say "shortcuts=$(@($short).Count)"
