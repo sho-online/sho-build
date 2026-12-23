@@ -280,20 +280,27 @@ def main():
 
     # first run: name / phone / password. The page is a web form, so Tab walks
     # the fields and Enter submits - no coordinates needed.
-    adb("shell", "input", "keyevent", "61")
-    time.sleep(0.6)
-    type_text("اسلام")
-    adb("shell", "input", "keyevent", "61")
-    time.sleep(0.4)
+    # Field order on the page: name, shop name, shop phone (optional), shop
+    # address (optional), phone, password, then the button. `input text` only
+    # carries ASCII, so the test account uses Latin words - Arabic typed this
+    # way arrives empty, which is why the first attempt left the name blank.
+    def tab(n=1, wait=0.5):
+        for _ in range(n):
+            adb("shell", "input", "keyevent", "61")
+            time.sleep(wait)
+
+    tab()
+    type_text("Eslam")
+    tab()
+    type_text("ShoTest")
+    tab(2)
     type_text(ACTIVATION_PHONE)
-    adb("shell", "input", "keyevent", "61")
-    time.sleep(0.4)
+    tab()
     type_text("sho12345")
     shot("05-filled")
-    adb("shell", "input", "keyevent", "61")
-    time.sleep(0.4)
+    tab()
     adb("shell", "input", "keyevent", "66")
-    time.sleep(8)
+    time.sleep(10)
     shot("06-after-setup")
     show("after setup")
 
