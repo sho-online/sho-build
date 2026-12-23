@@ -66,7 +66,7 @@ def dump():
         d = (n.get("content-desc") or "").strip()
         cls = n.get("class") or ""
         b = n.get("bounds") or ""
-        if (t or d) and b:
+        if (t or d or "WebView" in cls) and b:
             m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", b)
             if m:
                 x1, y1, x2, y2 = map(int, m.groups())
@@ -262,6 +262,7 @@ def main():
     time.sleep(25)
     shot("01-start")
     nodes = show("start")
+    print("[diag] " + adb("logcat", "-d", "-s", "ShoDiag:I").stdout.replace("\n", " || ")[:2000])
     if not os.path.exists(key):
         adb("root")
         time.sleep(2)
@@ -399,6 +400,22 @@ def main():
             time.sleep(3)
             shot(f"1{i}-{label}")
             show(label)
+    try:
+        ltr_pass()
+    except Exception as e:
+        print("[diag-ltr] failed:", e)
+
+
+def ltr_pass():
+    """Restart the same apk with forceLtr and measure again: if the dark band
+    moves, it is the container; if it stays, it is the page."""
+    adb("shell", "am", "force-stop", "com.sho.accounts")
+    time.sleep(2)
+    adb("shell", "am", "start", "-W", "-n", "com.sho.accounts/com.sho.app.MainActivity", "--ez", "forceLtr", "true")
+    time.sleep(15)
+    shot("20-ltr")
+    show("ltr")
+    print("[diag-ltr] " + adb("logcat", "-d", "-s", "ShoDiag:I").stdout.replace("\n", " || ")[:2000])
 
 
 if __name__ == "__main__":
