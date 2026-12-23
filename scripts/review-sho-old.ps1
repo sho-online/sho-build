@@ -48,7 +48,16 @@ while ($step -lt 10) {
     $b = Find-ByName $label $cur.Handle
     if ($b) { if (Invoke-Element $b) { Say "clicked='$label'"; $clicked = $true; break } }
   }
-  if (-not $clicked) { [void](Focus-Window $cur.Handle); Send-Keys '{ENTER}' 1800 }
+  if (-not $clicked) {
+    [void](Focus-Window $cur.Handle)
+    Start-Sleep -Milliseconds 400
+    $r = New-Object Win+RECT
+    [void][Win]::GetWindowRect($cur.Handle, [ref]$r)
+    $w = $r.Right - $r.Left; $h = $r.Bottom - $r.Top
+    Say "click_next_at=$([int]($w*0.13)),$([int]($h*0.93)) size=${w}x${h}"
+    [void](Click-InWindow $cur.Handle ([int]($w*0.13)) ([int]($h*0.93)))
+    Start-Sleep -Seconds 2
+  }
   Start-Sleep -Seconds 3
   if ($p.HasExited) { Say "installer_exited_at=$step exit=$($p.ExitCode)"; break }
 }

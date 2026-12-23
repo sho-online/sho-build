@@ -339,3 +339,27 @@ function WebView2-Installed() {
   }
   return 'no'
 }
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class Mouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, int e);
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(150);
+    mouse_event(0x0002, 0, 0, 0, 0);
+    System.Threading.Thread.Sleep(60);
+    mouse_event(0x0004, 0, 0, 0, 0);
+  }
+}
+'@
+
+function Click-InWindow($hwnd, [int]$x, [int]$y) {
+  $r = New-Object Win+RECT
+  if (-not [Win]::GetWindowRect($hwnd, [ref]$r)) { return $false }
+  [Mouse]::Click($r.Left + $x, $r.Top + $y)
+  Start-Sleep -Milliseconds 400
+  return $true
+}
