@@ -42,7 +42,7 @@ Start-Sleep -Milliseconds 900
 $rect = New-Object GymWin32+RECT
 [GymWin32]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
 $wx = $rect.Left; $wy = $rect.Top; $ww = $rect.Right - $rect.Left; $wh = $rect.Bottom - $rect.Top
-"window_rect=$wx,$wy ${ww}x${wh} title='$($proc.MainWindowTitle)'"
+"script_phase=rect window_rect=$wx,$wy ${ww}x${wh} title='$($proc.MainWindowTitle)'"
 if ($ww -lt 200 -or $wh -lt 200) { "FAIL: window too small"; exit 1 }
 
 function Save-Full([string]$path) {
@@ -78,8 +78,10 @@ function Diff($a, $b) {
   return [Math]::Round($sum / $a.Count, 2)
 }
 
+"script_phase=shot_before"
 Save-Full $BeforePng
 "before_png=$BeforePng"
+"script_phase=fingerprint"
 $before = Get-Fingerprint
 
 $points = @()
@@ -93,7 +95,7 @@ foreach ($pt in $points) {
   $attempt++
   [GymWin32]::SetForegroundWindow($hwnd) | Out-Null
   Start-Sleep -Milliseconds 300
-  "click[$attempt] at $($pt.x),$($pt.y)"
+  "script_phase=click[$attempt] at $($pt.x),$($pt.y)"
   [GymWin32]::SetCursorPos($pt.x, $pt.y) | Out-Null
   Start-Sleep -Milliseconds 250
   [GymWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)

@@ -70,7 +70,9 @@ jobs:
           $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
           if (-not $win) { "FAIL: no app window"; exit 1 }
           "window='$($win.Current.Name)'"
+          "phase=3_window='$($win.Current.Name)'"
           $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+          "phase=3b_enumerated=$($all.Count)"
           $texts = @()
           foreach ($e in $all) {
             $n = $e.Current.Name
@@ -96,11 +98,13 @@ jobs:
 
       - name: Wait for the licence code, then activate
         shell: pwsh
+        timeout-minutes: 6
         env:
           CODE_PATH: ${{ inputs.code_path }}
           GIVEN_CODE: ${{ inputs.licence_code }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          "phase=1_start"
           Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
           $code = $null
           if ($env:GIVEN_CODE) { $code = $env:GIVEN_CODE.Trim(); "using_given_code=yes" }
@@ -116,6 +120,7 @@ jobs:
           }
           if (-not $code) { "FAIL: no licence code arrived"; exit 1 }
           "got_code=yes"
+          "phase=2_code_ready"
           $phone = "${{ inputs.phone }}"
 
           $p = Get-Process GymFit -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -123,7 +128,9 @@ jobs:
           $root = [System.Windows.Automation.AutomationElement]::RootElement
           $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $p.Id)
           $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+          "phase=3_window='$($win.Current.Name)'"
           $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+          "phase=3b_enumerated=$($all.Count)"
           $edits = @()
           foreach ($e in $all) { if ($e.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit') { $edits += $e } }
           "edit_count=$($edits.Count)"
@@ -137,7 +144,9 @@ jobs:
             $codeField.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($code)
             "fields_filled=yes"
           } catch { "FAIL: fill: $_"; exit 1 }
+          "phase=4_filled"
           Start-Sleep -Seconds 1
+          "phase=5_script"
           & "$env:GITHUB_WORKSPACE\scripts\gym-click-activate.ps1" -ProcessId $p.Id -OutPng "$env:GITHUB_WORKSPACE\activated.png" -BeforePng "$env:GITHUB_WORKSPACE\activation-before.png"
           "click_script_exit=$LASTEXITCODE"
           if ($LASTEXITCODE -ne 0) { "FAIL: activation did not take"; exit 1 }
