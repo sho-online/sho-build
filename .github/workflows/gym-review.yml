@@ -1,0 +1,41 @@
+name: gym-review
+on:
+  workflow_dispatch:
+    inputs:
+      setup_url:
+        description: 'GymFit-Setup.exe URL'
+        required: false
+        default: 'https://github.com/sho-online/gym-fit-downloads/releases/download/v1.0.30/GymFit-Setup.exe'
+
+jobs:
+  gym:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the gym installer
+        shell: pwsh
+        env:
+          URL: ${{ inputs.setup_url }}
+        run: |
+          New-Item -ItemType Directory -Force -Path gym | Out-Null
+          curl.exe -sSL -o gym\GymFit-Setup.exe $env:URL
+          "downloaded_bytes=$((Get-Item gym\GymFit-Setup.exe).Length)"
+          "sha256=$((Get-FileHash gym\GymFit-Setup.exe -Algorithm SHA256).Hash.ToLower())"
+
+      - name: Review the gym installer
+        shell: pwsh
+        run: ./scripts/review-gym.ps1
+
+      - name: Keep the report visible in the log
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path review-out\gym\review-report.txt) { Get-Content review-out\gym\review-report.txt } else { "no report" }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: review-gym
+          path: review-out/gym/**
