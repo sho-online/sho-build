@@ -68,19 +68,18 @@ function Get-Window([int]$pid2) {
 }
 
 function Get-Nodes($win) {
+  # cheap pass: only names and rectangles, no per-node pattern calls (those are
+  # the expensive cross-process round trips that made this step hang)
   $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
   $list = @()
   foreach ($e in $all) {
     $r = $e.Current.BoundingRectangle
-    $inv = $false
-    try { $null = $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $inv = $true } catch {}
-    $val = ""
-    try { $val = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}
     $list += [pscustomobject]@{
-      Name = $e.Current.Name; Value = $val; Type = $e.Current.ControlType.ProgrammaticName
-      X = $r.X; Y = $r.Y; W = $r.Width; H = $r.Height; Invoke = $inv; El = $e
+      Name = $e.Current.Name; Value = ""; Type = $e.Current.ControlType.ProgrammaticName
+      X = $r.X; Y = $r.Y; W = $r.Width; H = $r.Height; Invoke = $false; El = $e
     }
   }
+  "node_count=$($list.Count)"
   return $list
 }
 
@@ -125,6 +124,9 @@ Show-Nodes $nodes "pre"
 $beforeHash = ($nodes | ForEach-Object { $_.Name }) -join "|"
 
 $btn = $nodes | Where-Object { $_.Name -match 'قفل|تفعيل|تنشيط' -and $_.W -gt 0 } | Select-Object -First 1
+if ($btn) {
+  try { $null = $btn.El.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $btn.Invoke = $true } catch {}
+}
 $targets = @()
 if ($btn) {
   $cx = [int]($btn.X + $btn.W / 2)
@@ -137,12 +139,13 @@ if ($btn) {
   "no_button_found - using window ratio points"
 }
 $r = $win.Current.BoundingRectangle
-foreach ($fy in 0.760, 0.720, 0.800, 0.700) {
+foreach ($fy in 0.760, 0.720) {
   $targets += @{ kind = "mouse"; x = [int]($r.X + $r.Width * 0.507); y = [int]($r.Y + $r.Height * $fy) }
 }
 
 $ok = $false
 $step = 0
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
 foreach ($t in $targets) {
   $step++
   if ($t.kind -eq "invoke") {
@@ -150,7 +153,8 @@ foreach ($t in $targets) {
   } else {
     Click-At $t.x $t.y $t.kind
   }
-  Start-Sleep -Seconds 6
+  Start-Sleep -Seconds 5
+  if ($sw.Elapsed.TotalSeconds -gt 300) { "TIMEOUT: giving up after 300s"; break }
   $after = Get-Nodes $win
   $afterHash = ($after | ForEach-Object { $_.Name }) -join "|"
   if ($afterHash -ne $beforeHash) {
