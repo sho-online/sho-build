@@ -1,0 +1,114 @@
+name: android-online-360
+# Builds the ONLINE apk from a chosen tree branch, installs it on a 1080px emulator
+# at 480dpi (= 360dp), activates it with a licence issued for that running device,
+# signs into a test shop and measures the page. Diagnostic only: the branch it
+# builds (diag/online-scan) carries the ShoDiag sampler and is never shipped.
+on:
+  workflow_dispatch:
+    inputs:
+      android_branch:
+        description: sho-source branch holding the Android tree
+        default: diag/online-scan
+      phone:
+        description: the phone the test licence is registered under
+        default: '01000000015'
+
+concurrency:
+  group: android-online-360
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the tree
+        run: |
+          git clone --branch "${{ github.event.inputs.android_branch || 'diag/online-scan' }}" --depth 1 \
+            https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+          git -C src log --oneline -1
+          ls src/android/online
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Android SDK pieces
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "build-tools;34.0.0" "build-tools;33.0.2" "platforms;android-34" >/dev/null
+          mkdir -p /tmp/jdk /tmp/sdk/bt /tmp/sdk/plat/android-34-ext12
+          ln -sfn "$JAVA_HOME" /tmp/jdk/jdk-17.0.21.1+2
+          ln -sfn "$ANDROID_HOME/build-tools/33.0.2" /tmp/sdk/bt/android-14
+          ln -sfn "$ANDROID_HOME/platforms/android-34/android.jar" /tmp/sdk/plat/android-34-ext12/android.jar
+
+      - name: Official keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > src/android/online/sho.keystore
+          file src/android/online/sho.keystore
+
+      - name: Build and sign the online apk
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          rm -rf /tmp/build/apk && mkdir -p /tmp/build
+          cp -r src/android/online /tmp/build/apk
+          cd /tmp/build/apk
+          set +e
+          bash build.sh > /tmp/build.log 2>&1
+          rc=$?
+          set -e
+          if [ $rc -ne 0 ]; then
+            echo "--- build failed ---"; tail -40 /tmp/build.log; exit $rc
+          fi
+          tail -6 /tmp/build.log
+          APK=$(ls build/*.apk | head -1)
+          echo "apk=$APK"
+          $ANDROID_HOME/build-tools/34.0.0/aapt2 dump badging "$APK" | head -2
+          $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs "$APK" | grep -i "SHA-256 digest"
+          sha256sum "$APK" | tee /tmp/apk-sha.txt
+          mkdir -p "$GITHUB_WORKSPACE/out" && cp "$APK" "$GITHUB_WORKSPACE/out/Sho-Android-online-360.apk"
+
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm || echo "no /dev/kvm on this runner"
+
+      - name: Activate it, sign in, and measure the page at 360dp
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SHO_GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHO_REPO: sho-online/sho-build
+          SHO_WAIT_MIN: '45'
+          SHO_PHONE: ${{ github.event.inputs.phone || '01000000015' }}
+          SHO_DPI: '480'
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel auto -skin 1080x1920
+          emulator-boot-timeout: 900
+          script: |
+            set -e
+            adb install -r out/Sho-Android-online-360.apk
+            mkdir -p shots
+            python3 "$GITHUB_WORKSPACE/android/online_walk.py" shots || true
+            adb exec-out screencap -p > shots/99-final.png || true
+            adb logcat -d -s ShoCore:I ShoWeb:I ShoNet:I ShoDiag:I chromium:E | tail -120
+            ls -la shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-online-360
+          path: |
+            out/*.apk
+            shots/*.png
+            shots/diag.txt
