@@ -10,8 +10,8 @@ on:
         description: sho-source branch holding the Android tree
         default: diag/online-scan
       phone:
-        description: the phone the test licence is registered under
-        default: '01000000015'
+        description: the phone the online licence is registered under
+        default: '01122334455'
 
 permissions:
   contents: write
@@ -88,7 +88,11 @@ jobs:
           SHO_GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHO_REPO: sho-online/sho-build
           SHO_WAIT_MIN: '45'
-          SHO_PHONE: ${{ github.event.inputs.phone || '01000000015' }}
+          SHO_PHONE: ${{ github.event.inputs.phone || '01122334455' }}
+          SHO_ACC_PHONE: '01122334455'
+          SHO_ACC_NAME: 'ShoTest'
+          SHO_ACC_SHOP: 'ShoTestShop'
+          SHO_ACC_PASS: 'sho12345'
           SHO_DPI: '480'
         with:
           api-level: 30
