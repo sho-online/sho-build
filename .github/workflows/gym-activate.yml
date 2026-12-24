@@ -94,7 +94,7 @@ jobs:
             try {
               $r = Invoke-RestMethod -Uri $api -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = "application/vnd.github+json" }
               $txt = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($r.content)) -replace "\s",""
-              if ($txt -match '^SHO-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$') { $code = $txt; break }
+              if ($txt -match '^SHO-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$') { $code = $txt; break }
             } catch {}
             Start-Sleep -Seconds 10
           }
