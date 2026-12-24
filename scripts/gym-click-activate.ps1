@@ -59,7 +59,7 @@ function Get-Fingerprint() {
   $bmp = New-Object System.Drawing.Bitmap 48, 48
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBilinear
-  $g.CopyFromScreen($wx, $wy, 0, 0, (New-Object System.Drawing.Size 48, 48))
+  $g.CopyFromScreen($wx, $wy, 0, 0, (New-Object System.Drawing.Size $ww, $wh))
   $g.Dispose()
   $sb = New-Object System.Text.StringBuilder
   for ($y = 0; $y -lt 48; $y += 4) {
