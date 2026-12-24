@@ -89,7 +89,7 @@ jobs:
           SHO_REPO: sho-online/sho-build
           SHO_WAIT_MIN: '45'
           SHO_PHONE: ${{ github.event.inputs.phone || '01122334455' }}
-          SHO_ACC_PHONE: '01122334455'
+          SHO_ACC_PHONE: '01122334466'
           SHO_ACC_NAME: 'ShoTest'
           SHO_ACC_SHOP: 'ShoTestShop'
           SHO_ACC_PASS: 'sho12345'
