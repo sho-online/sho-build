@@ -67,6 +67,11 @@ jobs:
           rm -rf and/android/offline/assets/app
           mkdir -p and/android/offline/assets
           (cd and/android/offline/assets && unzip -q "$GITHUB_WORKSPACE/shipped-offline.apk" 'assets/app/*' && mv assets/app app && rmdir assets)
+          # The page itself comes from the tree: the header overflow fix lives in its CSS.
+          # Everything else (the sql-wasm pair, fonts, audio, schema) stays as shipped,
+          # because the webview rejects the tree's wasm pair. Only index.html is swapped,
+          # so the run proves the page change and nothing else.
+          cp and/current-build/app/dist/index.html and/android/offline/assets/app/index.html
           ls and/android/offline/assets/app | head
           md5sum and/android/offline/assets/app/sql-wasm.wasm and/android/offline/assets/app/index.html
 
