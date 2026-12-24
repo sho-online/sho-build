@@ -108,7 +108,7 @@ jobs:
           Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
           $code = $null
           if ($env:GIVEN_CODE) { $code = $env:GIVEN_CODE.Trim(); "using_given_code=yes" }
-          $api = "https://api.github.com/repos/sho-online/sho-build/contents/$env:CODE_PATH?ref=$env:GITHUB_REF_NAME"
+          $api = "https://api.github.com/repos/sho-online/sho-build/contents/$($env:CODE_PATH)?ref=$($env:GITHUB_REF_NAME)"
           for ($i = 0; $i -lt 150 -and -not $code; $i++) {
             try {
               $r = Invoke-RestMethod -Uri $api -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = "application/vnd.github+json" }
