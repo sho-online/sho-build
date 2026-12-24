@@ -6,6 +6,10 @@ on:
         description: 'GymFit-Setup.exe URL'
         required: false
         default: 'https://github.com/sho-online/gym-fit-downloads/releases/download/v1.0.30/GymFit-Setup.exe'
+      licence_code:
+        description: 'licence code to type (skips waiting for one)'
+        required: false
+        default: ''
       code_path:
         description: 'repo path that will hold the licence code while this run waits'
         required: false
@@ -90,12 +94,14 @@ jobs:
         shell: pwsh
         env:
           CODE_PATH: ${{ inputs.code_path }}
+          GIVEN_CODE: ${{ inputs.licence_code }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
           $code = $null
+          if ($env:GIVEN_CODE) { $code = $env:GIVEN_CODE.Trim(); "using_given_code=yes" }
           $api = "https://api.github.com/repos/sho-online/sho-build/contents/$env:CODE_PATH?ref=$env:GITHUB_REF_NAME"
-          for ($i = 0; $i -lt 150; $i++) {
+          for ($i = 0; $i -lt 150 -and -not $code; $i++) {
             try {
               $r = Invoke-RestMethod -Uri $api -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = "application/vnd.github+json" }
               $txt = ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($r.content -replace "\s","")))) -replace "\s",""
