@@ -265,7 +265,16 @@ def main():
     # a Chrome first-run screen can steal the foreground and every measurement
     # then describes Chrome, not the app: dismiss it and bring the app back
     first = " ".join(n["text"] for n in nodes)
-    if "Welcome to Chrome" in first or "Welcome to Chrome" in first or "أهلاً بك في Chrome" in first:
+    # an ANR dialog ("... isn't responding") steals the screen the same way
+    if "isn't responding" in first or "Not Responding" in first:
+        print("[walk] ANR dialog on screen - dismissing")
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(2)
+        adb("shell", "am", "start", "-W", "-n", "com.sho.accounts/com.sho.app.MainActivity")
+        time.sleep(20)
+        nodes = show("start-retry")
+        first = " ".join(n["text"] for n in nodes)
+    if "Welcome to Chrome" in first or "أهلاً بك في Chrome" in first:
         print("[walk] chrome welcome stole the screen - dismissing")
         for _ in range(3):
             adb("shell", "input", "keyevent", "4")
