@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      src_branch:
+        description: sho-source branch to build (sho-rust is the real trunk)
+        default: sho-rust
 permissions:
   contents: write
 jobs:
@@ -11,7 +15,7 @@ jobs:
     steps:
       - name: Fetch the private source
         run: |
-          git clone --branch sho-rust --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+          git clone --branch ${{ github.event.inputs.src_branch || 'sho-rust' }} --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
       - name: Toolchain
         run: |
           sudo apt-get update -qq
@@ -33,6 +37,7 @@ jobs:
           cp target/x86_64-pc-windows-gnu/release/sho-serve.exe out/
           { echo "exe_bytes=$(stat -c %s out/sho-app.exe)"; file out/sho-app.exe; } | tee out/numbers.txt
       - name: Publish results to the private branch
+        if: ${{ (github.event.inputs.src_branch || 'sho-rust') == 'sho-rust' }}
         working-directory: src
         run: |
           git config user.email build@sho.local
