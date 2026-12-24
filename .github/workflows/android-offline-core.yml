@@ -216,7 +216,7 @@ jobs:
             adb logcat -c || true
             python3 "$GITHUB_WORKSPACE/android/ui_walk.py" shots || true
             adb exec-out screencap -p > shots/99-final.png || true
-            adb logcat -d -s ShoCore:I ShoWeb:I ShoNet:I chromium:E | tail -80
+            adb logcat -d -s ShoCore:I ShoWeb:I ShoNet:I ShoDiag:I chromium:E | tail -120
             ls -la shots
 
       - uses: actions/upload-artifact@v4
@@ -226,3 +226,4 @@ jobs:
           path: |
             out/*.apk
             shots/*.png
+            shots/diag.txt

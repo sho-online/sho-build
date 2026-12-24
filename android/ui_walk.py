@@ -429,7 +429,9 @@ def main():
     # the diag build samples the page for five minutes; dump the buffer now that
     # the app's own screens have been walked, so the home-screen numbers are in
     # the run log and not just on a dead emulator
-    print("[diag-home] " + adb("logcat", "-d", "-s", "ShoDiag:I").stdout.replace("\n", " || ")[:6000])
+    diag_all = adb("logcat", "-d", "-s", "ShoDiag:I").stdout
+    open("shots/diag.txt", "w", encoding="utf8").write(diag_all)
+    print("[diag-home] " + diag_all.replace("\n", " || "))
     try:
         ltr_pass()
     except Exception as e:
