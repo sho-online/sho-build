@@ -142,8 +142,26 @@ jobs:
           }
           if ($btn) { $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); "clicked=$($btn.Current.Name)" }
           else {
-            "no_button_found - trying ENTER"
-            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            "no_button_found - clicking by position"
+            Add-Type @"
+            using System;
+            using System.Runtime.InteropServices;
+            public class M {
+              [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+              [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint d,UIntPtr e);
+              [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            }
+            "@
+            [M]::SetForegroundWindow($win.Current.NativeWindowHandle) | Out-Null
+            Start-Sleep -Milliseconds 500
+            $r = $win.Current.BoundingRectangle
+            $x = [int]($r.X + $r.Width * 0.507)
+            $y2 = [int]($r.Y + $r.Height * 0.760)
+            "click_at=$x,$y2 rect=$([int]$r.Width)x$([int]$r.Height)"
+            [M]::SetCursorPos($x, $y2) | Out-Null
+            Start-Sleep -Milliseconds 200
+            [M]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero)
+            [M]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)
           }
           Start-Sleep -Seconds 20
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
