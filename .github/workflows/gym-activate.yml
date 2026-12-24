@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -48,6 +48,8 @@ jobs:
 
       - name: Read the device code from the activation screen
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
           $dir = Join-Path $env:LOCALAPPDATA "GymFit"
@@ -73,6 +75,11 @@ jobs:
           $m = [regex]::Match($joined, 'SHO-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}')
           if ($m.Success) { "DEVICE_CODE=$($m.Value)" } else { "DEVICE_CODE=NONE"; "uia=$($joined.Substring(0, [Math]::Min(1500, $joined.Length)))" }
           $m.Value | Set-Content -Path "$env:GITHUB_WORKSPACE\device-code.txt"
+          $body = @{ message = "device code for the activation test"; content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($m.Value)); branch = "main" } | ConvertTo-Json
+          try {
+            Invoke-RestMethod -Uri "https://api.github.com/repos/sho-online/sho-build/contents/scripts/device-code.txt" -Method Put -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = "application/vnd.github+json" } -Body $body -ContentType "application/json" | Out-Null
+            "device_code_published=yes"
+          } catch { "device_code_published=no $_" }
 
       - name: Wait for the licence code, then activate
         shell: pwsh
@@ -83,7 +90,7 @@ jobs:
           Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
           $code = $null
           $api = "https://api.github.com/repos/sho-online/sho-build/contents/$env:CODE_PATH?ref=$env:GITHUB_REF_NAME"
-          for ($i = 0; $i -lt 60; $i++) {
+          for ($i = 0; $i -lt 150; $i++) {
             try {
               $r = Invoke-RestMethod -Uri $api -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = "application/vnd.github+json" }
               $txt = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($r.content)) -replace "\s",""
