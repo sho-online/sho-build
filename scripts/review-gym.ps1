@@ -164,9 +164,21 @@ if ($key -and $key.UninstallString) {
   } else { Say "uninstaller_missing_at='$exePath'" }
 } else { Say 'no_uninstall_key' }
 
-Start-Sleep -Seconds 3
+$t0 = Get-Date
+foreach ($w in 0,5,15,30,60,120) {
+  $elapsed = [int]((Get-Date) - $t0).TotalSeconds
+  if ($elapsed -lt $w) { Start-Sleep -Seconds ($w - $elapsed) }
+  $present = Test-Path "$env:LOCALAPPDATA\GymFit"
+  if ($present) {
+    $items = Get-ChildItem "$env:LOCALAPPDATA\GymFit" -Recurse -Force -ErrorAction SilentlyContinue
+    $mb = [math]::Round((($items | Measure-Object Length -Sum).Sum)/1MB,1)
+    Say "after_uninstall_t=${w}s present=True files=$($items.Count) mb=$mb"
+    if ($w -eq 0) { Get-ChildItem "$env:LOCALAPPDATA\GymFit" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { Say "gym_left_behind $($_.FullName)" } }
+  } else {
+    Say "after_uninstall_t=${w}s present=False"
+  }
+}
 Say "after_uninstall_localappdata=$(Test-Path "$env:LOCALAPPDATA\GymFit")"
-if (Test-Path "$env:LOCALAPPDATA\GymFit") { Get-ChildItem "$env:LOCALAPPDATA\GymFit" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { Say "gym_left_behind $($_.FullName)" } }
 Say "after_uninstall_programfiles=$(Test-Path "$env:ProgramFiles\GymFit")"
 Say "after_uninstall_shortcuts=$((Get-Shortcuts 'Gym').Count)"
 Say "after_uninstall_keys=$((Get-UninstallKeys 'GymFit').Count)"
