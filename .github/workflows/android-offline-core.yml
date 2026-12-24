@@ -56,23 +56,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: The page exactly as it shipped
+      - name: The page from the tree, the sql-wasm pair from the shipped apk
         run: |
-          # The tree's assets differ from the shipped offline apk (a different
-          # sql-wasm pair, which the webview rejects with "wasm function
-          # signature contains illegal type"). The apk is the source of truth:
-          # take its whole assets/app, not a rebuild of it.
+          # (24 Dec) The page comes from the tree: index.html is built from template.html,
+          # and the header overflow fix lives there. Only the sql-wasm pair is taken from
+          # the shipped apk, because the webview rejects the tree's pair with
+          # "wasm function signature contains illegal type" - a binary, not page code.
           curl -sSL -o shipped-offline.apk \
             "https://github.com/sho-online/sho-downloads/releases/download/android-2.16/Sho-Android-offline-2.16.apk"
-          rm -rf and/android/offline/assets/app
-          mkdir -p and/android/offline/assets
-          (cd and/android/offline/assets && unzip -q "$GITHUB_WORKSPACE/shipped-offline.apk" 'assets/app/*' && mv assets/app app && rmdir assets)
-          # The page itself comes from the tree: the header overflow fix lives in its CSS.
-          # Everything else (the sql-wasm pair, fonts, audio, schema) stays as shipped,
-          # because the webview rejects the tree's wasm pair. Only index.html is swapped,
-          # so the run proves the page change and nothing else.
+          rm -rf /tmp/shipped && mkdir -p /tmp/shipped
+          (cd /tmp/shipped && unzip -q "$GITHUB_WORKSPACE/shipped-offline.apk" 'assets/app/sql-wasm.js' 'assets/app/sql-wasm.wasm')
+          cp /tmp/shipped/assets/app/sql-wasm.js and/android/offline/assets/app/sql-wasm.js
+          cp /tmp/shipped/assets/app/sql-wasm.wasm and/android/offline/assets/app/sql-wasm.wasm
           cp and/current-build/app/dist/index.html and/android/offline/assets/app/index.html
-          ls and/android/offline/assets/app | head
+          cp and/current-build/app/dist/sw.js and/android/offline/assets/app/sw.js
+          cp and/current-build/app/dist/version.json and/android/offline/assets/app/version.json
+          cp and/current-build/app/release.gen.js and/android/offline/assets/app/release.gen.js
+          ls -l and/android/offline/assets/app | head -20
           md5sum and/android/offline/assets/app/sql-wasm.wasm and/android/offline/assets/app/index.html
 
       - name: An old WebView must still be able to create the account
