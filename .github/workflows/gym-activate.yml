@@ -5,11 +5,15 @@ on:
       setup_url:
         description: 'GymFit-Setup.exe URL'
         required: false
-        default: 'https://github.com/sho-online/gym-fit-downloads/releases/download/v1.0.30/GymFit-Setup.exe'
+        default: 'https://github.com/sho-online/gym-fit-downloads/releases/download/v1.0.35/GymFit-Setup.exe'
       licence_code:
         description: 'licence code to type (skips waiting for one)'
         required: false
         default: ''
+      phone:
+        description: 'phone number typed in the activation form (test numbers only)'
+        required: false
+        default: '01000000000'
       code_path:
         description: 'repo path that will hold the licence code while this run waits'
         required: false
@@ -112,7 +116,7 @@ jobs:
           }
           if (-not $code) { "FAIL: no licence code arrived"; exit 1 }
           "got_code=yes"
-          $phone = "01000000000"
+          $phone = "${{ inputs.phone }}"
 
           $p = Get-Process GymFit -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $p) { "FAIL: app not running"; exit 1 }
@@ -134,45 +138,9 @@ jobs:
             "fields_filled=yes"
           } catch { "FAIL: fill: $_"; exit 1 }
           Start-Sleep -Seconds 1
-          $btn = $null
-          foreach ($e in $all) {
-            if ($e.Current.Name -match 'قفل|تفعيل') {
-              try { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $btn = $e; break } catch {}
-            }
-          }
-          if ($btn) { $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); "clicked=$($btn.Current.Name)" }
-          else {
-            "no_button_found - clicking by position"
-            Add-Type @"
-            using System;
-            using System.Runtime.InteropServices;
-            public class M {
-              [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
-              [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint dx,uint dy,uint d,UIntPtr e);
-              [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-            }
-            "@
-            [M]::SetForegroundWindow($win.Current.NativeWindowHandle) | Out-Null
-            Start-Sleep -Milliseconds 500
-            $r = $win.Current.BoundingRectangle
-            $x = [int]($r.X + $r.Width * 0.507)
-            $y2 = [int]($r.Y + $r.Height * 0.760)
-            "click_at=$x,$y2 rect=$([int]$r.Width)x$([int]$r.Height)"
-            [M]::SetCursorPos($x, $y2) | Out-Null
-            Start-Sleep -Milliseconds 200
-            [M]::mouse_event(0x0002,0,0,0,[UIntPtr]::Zero)
-            [M]::mouse_event(0x0004,0,0,0,[UIntPtr]::Zero)
-          }
-          Start-Sleep -Seconds 20
-          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $bmp.Save("$env:GITHUB_WORKSPACE\activated.png")
-          $g.Dispose(); $bmp.Dispose()
-          $p.Refresh()
-          "window_after='$($p.MainWindowTitle)'"
+          & "$env:GITHUB_WORKSPACE\scripts\gym-click-activate.ps1" -ProcessId $p.Id -OutPng "$env:GITHUB_WORKSPACE\activated.png" -BeforePng "$env:GITHUB_WORKSPACE\activation-before.png"
+          "click_script_exit=$LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { "FAIL: activation did not take"; exit 1 }
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -180,4 +148,5 @@ jobs:
           name: activate
           path: |
             activated.png
+            activation-before.png
             device-code.txt
