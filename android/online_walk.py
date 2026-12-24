@@ -393,21 +393,45 @@ def main():
             adb("shell", "input", "keyevent", "61")
             time.sleep(wait)
 
-    tab()
-    type_text(ACC_NAME)
-    tab()
-    type_text(ACC_SHOP)
-    # three Tabs: shop phone, shop address, then the phone field itself
-    tab(3)
-    type_text(ACC_PHONE)
-    tab()
-    type_text(ACC_PASS)
-    shot("05-filled")
-    tab()
-    adb("shell", "input", "keyevent", "66")
-    time.sleep(10)
-    shot("06-after-setup")
-    show("after setup")
+    page_now = " ".join(n["text"] for n in dump())
+    if "تسجيل الدخول" in page_now:
+        # The server already holds a shop for this phone (the licence was reissued for
+        # the same number), so the app opens the sign-in form instead of the setup form.
+        # The fields are a web form: tap the two boxes where they sit on a 360dp phone,
+        # with the keyboard closed so the page is not pushed up.
+        print("[login] this phone already has a shop - signing in")
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(1.5)
+        tap_frac(0.5, 0.40)
+        type_text(ACC_PHONE)
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(1.0)
+        tap_frac(0.5, 0.55)
+        type_text(ACC_PASS)
+        adb("shell", "input", "keyevent", "4")
+        time.sleep(1.0)
+        shot("05-filled")
+        if not tap_text("ادخل"):
+            adb("shell", "input", "keyevent", "66")
+        time.sleep(14)
+        shot("06-after-setup")
+        show("after sign-in")
+    else:
+        tab()
+        type_text(ACC_NAME)
+        tab()
+        type_text(ACC_SHOP)
+        # three Tabs: shop phone, shop address, then the phone field itself
+        tab(3)
+        type_text(ACC_PHONE)
+        tab()
+        type_text(ACC_PASS)
+        shot("05-filled")
+        tab()
+        adb("shell", "input", "keyevent", "66")
+        time.sleep(10)
+        shot("06-after-setup")
+        show("after setup")
 
     # The gate and the setup form are tapped by their place on the small
     # emulator screen; the app's own screens are laid out for a phone, and on a
