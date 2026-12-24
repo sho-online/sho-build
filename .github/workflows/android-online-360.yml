@@ -13,6 +13,9 @@ on:
         description: the phone the test licence is registered under
         default: '01000000015'
 
+permissions:
+  contents: write
+
 concurrency:
   group: android-online-360
   cancel-in-progress: true
