@@ -405,6 +405,10 @@ def main():
             time.sleep(3)
             shot(f"1{i}-{label}")
             show(label)
+    # the diag build samples the page for five minutes; dump the buffer now that
+    # the app's own screens have been walked, so the home-screen numbers are in
+    # the run log and not just on a dead emulator
+    print("[diag-home] " + adb("logcat", "-d", "-s", "ShoDiag:I").stdout.replace("\n", " || ")[:6000])
     try:
         ltr_pass()
     except Exception as e:
