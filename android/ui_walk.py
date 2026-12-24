@@ -262,6 +262,17 @@ def main():
     time.sleep(25)
     shot("01-start")
     nodes = show("start")
+    # a Chrome first-run screen can steal the foreground and every measurement
+    # then describes Chrome, not the app: dismiss it and bring the app back
+    first = " ".join(n["text"] for n in nodes)
+    if "Welcome to Chrome" in first or "Welcome to Chrome" in first or "أهلاً بك في Chrome" in first:
+        print("[walk] chrome welcome stole the screen - dismissing")
+        for _ in range(3):
+            adb("shell", "input", "keyevent", "4")
+            time.sleep(1)
+        adb("shell", "am", "start", "-W", "-n", "com.sho.accounts/com.sho.app.MainActivity")
+        time.sleep(20)
+        nodes = show("start-retry")
     print("[diag] " + adb("logcat", "-d", "-s", "ShoDiag:I").stdout.replace("\n", " || ")[:2000])
     if not os.path.exists(key):
         adb("root")
