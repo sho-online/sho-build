@@ -61,24 +61,17 @@ function Get-Fingerprint() {
   $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBilinear
   $g.CopyFromScreen($wx, $wy, 0, 0, (New-Object System.Drawing.Size 48, 48))
   $g.Dispose()
-  $bytes = @()
+  $sb = New-Object System.Text.StringBuilder
   for ($y = 0; $y -lt 48; $y += 4) {
     for ($x = 0; $x -lt 48; $x += 4) {
       $c = $bmp.GetPixel($x, $y)
-      $bytes += [int](($c.R + $c.G + $c.B) / 3)
+      [void]$sb.Append([char]([int](($c.R + $c.G + $c.B) / 3)))
     }
   }
   $bmp.Dispose()
-  return , $bytes
+  return $sb.ToString()
 }
 
-function Diff($a, $b) {
-  $sum = 0
-  for ($i = 0; $i -lt $a.Count; $i++) { $sum += [Math]::Abs($a[$i] - $b[$i]) }
-  return [Math]::Round($sum / $a.Count, 2)
-}
-
-"script_phase=shot_before"
 Save-Full $BeforePng
 "before_png=$BeforePng"
 "script_phase=fingerprint"
@@ -103,9 +96,8 @@ foreach ($pt in $points) {
   [GymWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
   Start-Sleep -Seconds 7
   $after = Get-Fingerprint
-  $d = Diff $before $after
-  "diff_after_click[$attempt]=$d"
-  if ($d -ge 1.5) { "screen_changed=yes attempt=$attempt"; $ok = $true; break }
+  "fingerprint_len[$attempt]=$($after.Length)"
+  if ($after -ne $before) { "screen_changed=yes attempt=$attempt"; $ok = $true; break }
   $before = $after
 }
 
