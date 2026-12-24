@@ -224,15 +224,6 @@ def read_code():
             # the API answered: "none" means no code has been issued yet, and a
             # cached raw.githubusercontent copy must not be allowed to stand in
             return ""
-        except Exception as e:
-            print("[code] api:", e)
-    try:
-        url = f"https://raw.githubusercontent.com/{REPO}/main/{CODE_FILE}"
-        got = urllib.request.urlopen(url + "?t=" + str(int(time.time())), timeout=10).read().decode().strip()
-        if got and got.lower() != "none" and "-" in got:
-            return got
-    except Exception as e:
-        print("[code] raw:", e)
     return ""
 
 
