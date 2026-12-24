@@ -56,24 +56,23 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: The page from the tree, the sql-wasm pair from the shipped apk
+      - name: The offline page and its assets, from the tree
         run: |
-          # (24 Dec) The page comes from the tree: index.html is built from template.html,
-          # and the header overflow fix lives there. Only the sql-wasm pair is taken from
-          # the shipped apk, because the webview rejects the tree's pair with
-          # "wasm function signature contains illegal type" - a binary, not page code.
-          curl -sSL -o shipped-offline.apk \
-            "https://github.com/sho-online/sho-downloads/releases/download/android-2.16/Sho-Android-offline-2.16.apk"
-          rm -rf /tmp/shipped && mkdir -p /tmp/shipped
-          (cd /tmp/shipped && unzip -q "$GITHUB_WORKSPACE/shipped-offline.apk" 'assets/app/sql-wasm.js' 'assets/app/sql-wasm.wasm')
-          cp /tmp/shipped/assets/app/sql-wasm.js and/android/offline/assets/app/sql-wasm.js
-          cp /tmp/shipped/assets/app/sql-wasm.wasm and/android/offline/assets/app/sql-wasm.wasm
-          cp and/current-build/app/dist/index.html and/android/offline/assets/app/index.html
-          cp and/current-build/app/dist/sw.js and/android/offline/assets/app/sw.js
-          cp and/current-build/app/dist/version.json and/android/offline/assets/app/version.json
-          cp and/current-build/app/release.gen.js and/android/offline/assets/app/release.gen.js
-          ls -l and/android/offline/assets/app | head -20
-          md5sum and/android/offline/assets/app/sql-wasm.wasm and/android/offline/assets/app/index.html
+          # (24 Dec) The offline page is NOT dist/index.html: build.mjs emits the web app,
+          # and android/apply-shell-patches.sh turns it into the offline shell - the data
+          # layer through /app/runtime.js, the native updater, boot resilience - then checks
+          # its markers and fails if one is missing. The assets are the tree's own set;
+          # android/offline/assets-manifest.txt is the contract, so the diff is printed.
+          node build.mjs
+          bash android/apply-shell-patches.sh dist/index.html android/offline/assets/app/index.html offline
+          for d in audio brand face scan shoshu; do
+            rm -rf "android/offline/assets/app/$d"
+            cp -r "dist/$d" "android/offline/assets/app/$d"
+          done
+          cd android/offline/assets/app
+          awk '{print $1"  "$3}' ../../assets-manifest.txt | md5sum -c - 2>&1 | grep -v ': OK$' || true
+          ls -l | head -30
+          grep -c "app/runtime.js" index.html
 
       - name: An old WebView must still be able to create the account
         run: |
