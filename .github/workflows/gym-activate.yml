@@ -96,6 +96,39 @@ jobs:
             "device_code_published=yes"
           } catch { "device_code_published=no $_" }
 
+      - name: Device code stability (close and reopen the app)
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+          $dir = Join-Path $env:LOCALAPPDATA "GymFit"
+          function Read-Code($procId) {
+            $root = [System.Windows.Automation.AutomationElement]::RootElement
+            $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $procId)
+            $win = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $cond)
+            if (-not $win) { return "NOWINDOW" }
+            $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($e in $all) {
+              if ($e.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit') {
+                $v = ""
+                try { $v = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch {}
+                if ($v -match '^SHO-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$') { return $v }
+              }
+            }
+            return "NOCODE"
+          }
+          $p = Get-Process GymFit -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $p) { "FAIL: app not running for the stability check"; exit 1 }
+          $code1 = Read-Code $p.Id
+          "code_first_launch=$code1"
+          $p | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 4
+          $p2 = Start-Process -FilePath (Join-Path $dir "GymFit.exe") -PassThru
+          Start-Sleep -Seconds 14
+          $code2 = Read-Code $p2.Id
+          "code_second_launch=$code2"
+          if ($code1 -eq $code2 -and $code1 -ne "NOCODE" -and $code1 -ne "NOWINDOW") { "device_code_stable=yes" }
+          else { "device_code_stable=NO code1=$code1 code2=$code2" }
+
       - name: Wait for the licence code, then activate
         shell: pwsh
         timeout-minutes: 6
