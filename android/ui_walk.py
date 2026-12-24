@@ -415,9 +415,10 @@ def main():
 
     # A drawer left open from an earlier stray tap swallows the tab taps: every
     # label also exists inside it. Close it first, then tap the tab bar itself.
-    for _ in range(2):
-        adb("shell", "input", "keyevent", "4")
-        time.sleep(1.5)
+    # ONE back press: the app asks for a second press inside 2s before it leaves,
+    # so a second press here closed the app and every tab tap after it missed.
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(2.5)
     shot("08-closed")
     show("drawer closed")
     for i, label in enumerate(("المبيعات", "المخزن", "الديون", "التقارير", "الخزنة", "الإعدادات", "الرئيسية")):
