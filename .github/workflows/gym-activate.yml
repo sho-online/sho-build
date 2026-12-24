@@ -75,9 +75,14 @@ jobs:
           $m = [regex]::Match($joined, 'SHO-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}')
           if ($m.Success) { "DEVICE_CODE=$($m.Value)" } else { "DEVICE_CODE=NONE"; "uia=$($joined.Substring(0, [Math]::Min(1500, $joined.Length)))" }
           $m.Value | Set-Content -Path "$env:GITHUB_WORKSPACE\device-code.txt"
-          $body = @{ message = "device code for the activation test"; content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($m.Value)); branch = "main" } | ConvertTo-Json
+          $api = "https://api.github.com/repos/sho-online/sho-build/contents/scripts/device-code.txt"
+          $hdr = @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = "application/vnd.github+json" }
+          $sha = $null
+          try { $ex = Invoke-RestMethod -Uri "$api?ref=main" -Headers $hdr; $sha = $ex.sha } catch { }
+          $body = @{ message = "device code for the activation test"; content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($m.Value)); branch = "main" }
+          if ($sha) { $body.sha = $sha }
           try {
-            Invoke-RestMethod -Uri "https://api.github.com/repos/sho-online/sho-build/contents/scripts/device-code.txt" -Method Put -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = "application/vnd.github+json" } -Body $body -ContentType "application/json" | Out-Null
+            Invoke-RestMethod -Uri $api -Method Put -Headers $hdr -Body ($body | ConvertTo-Json) -ContentType "application/json" | Out-Null
             "device_code_published=yes"
           } catch { "device_code_published=no $_" }
 
@@ -93,9 +98,10 @@ jobs:
           for ($i = 0; $i -lt 150; $i++) {
             try {
               $r = Invoke-RestMethod -Uri $api -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = "application/vnd.github+json" }
-              $txt = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($r.content)) -replace "\s",""
+              $txt = ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(($r.content -replace "\s","")))) -replace "\s",""
+              "poll[$i] len=$($txt.Length) val=$txt"
               if ($txt -match '^SHO-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$') { $code = $txt; break }
-            } catch {}
+            } catch { "poll[$i] err=$($_.Exception.Message)" }
             Start-Sleep -Seconds 10
           }
           if (-not $code) { "FAIL: no licence code arrived"; exit 1 }
