@@ -216,14 +216,16 @@ def publish(path, text, message):
 
 def read_code():
     """The issued activation code, through the API so no cache can hide it."""
-    if TOKEN:
-        try:
-            got = base64.b64decode(api(CODE_FILE)["content"]).decode().strip()
-            if got and got.lower() != "none" and "-" in got:
-                return got
-            # the API answered: "none" means no code has been issued yet, and a
-            # cached raw.githubusercontent copy must not be allowed to stand in
-            return ""
+    if not TOKEN:
+        return ""
+    try:
+        got = base64.b64decode(api(CODE_FILE)["content"]).decode().strip()
+        if got and got.lower() != "none" and "-" in got:
+            return got
+        # The API answered and holds no code yet. A cached raw.githubusercontent copy
+        # must not stand in for it: that served a burned code and the walk gave up.
+    except Exception as e:
+        print("[code] api:", e)
     return ""
 
 
