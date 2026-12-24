@@ -157,6 +157,7 @@ jobs:
           "update_marker=$marker old_kept=$old pkg_removed=$pkgGone app_running=$running"
           "--- app stderr"; if (Test-Path $err) { Get-Content $err | Select-Object -Last 15 }
           "--- folder"; Get-ChildItem $dir | ForEach-Object { "$($_.Name) $($_.Length)" }
+          if (Test-Path "$dir\sho-swap.log") { "--- sho-swap.log"; Get-Content "$dir\sho-swap.log" }
           if (Test-Path "$dir\sho-data\update.json") { "--- update.json"; Get-Content "$dir\sho-data\update.json" }
           Get-Process sho-app -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
           if (-not $marker) { throw 'the update package was not applied' }
