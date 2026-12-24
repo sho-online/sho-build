@@ -136,10 +136,15 @@ jobs:
           Start-Sleep -Seconds 1
           $btn = $null
           foreach ($e in $all) {
-            if ($e.Current.ControlType.ProgrammaticName -eq 'ControlType.Button' -and $e.Current.Name -match 'قفل') { $btn = $e; break }
+            if ($e.Current.Name -match 'قفل|تفعيل') {
+              try { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern); $btn = $e; break } catch {}
+            }
           }
-          if ($btn) { $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); "clicked=قفل الجهاز" }
-          else { "FAIL: no activate button"; exit 1 }
+          if ($btn) { $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); "clicked=$($btn.Current.Name)" }
+          else {
+            "no_button_found - trying ENTER"
+            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+          }
           Start-Sleep -Seconds 20
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
