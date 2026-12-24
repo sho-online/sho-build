@@ -35,6 +35,11 @@ CODE_FILE = "android/online_code.txt"
 # the licence for the test device is registered under this number; the gate
 # refuses a code whose number does not match it ("الرقم مش مطابق للرخصة")
 ACTIVATION_PHONE = os.environ.get("SHO_PHONE", "01234567890")
+# the test shop this walk creates on the server: never the owner's number
+ACC_NAME = os.environ.get("SHO_ACC_NAME", "ShoTest")
+ACC_SHOP = os.environ.get("SHO_ACC_SHOP", "ShoTestShop")
+ACC_PHONE = os.environ.get("SHO_ACC_PHONE", "01122334455")
+ACC_PASS = os.environ.get("SHO_ACC_PASS", "sho12345")
 # 480dpi on a 1080px screen is the 360dp phone width the shop asked for
 DPI = os.environ.get("SHO_DPI", "480")
 
@@ -389,14 +394,14 @@ def main():
             time.sleep(wait)
 
     tab()
-    type_text("Eslam")
+    type_text(ACC_NAME)
     tab()
-    type_text("ShoTest")
+    type_text(ACC_SHOP)
     # three Tabs: shop phone, shop address, then the phone field itself
     tab(3)
-    type_text(ACTIVATION_PHONE)
+    type_text(ACC_PHONE)
     tab()
-    type_text("sho12345")
+    type_text(ACC_PASS)
     shot("05-filled")
     tab()
     adb("shell", "input", "keyevent", "66")
