@@ -56,11 +56,16 @@ function Save-Full([string]$path) {
 }
 
 function Get-Fingerprint() {
+  $full = New-Object System.Drawing.Bitmap $ww, $wh
+  $g0 = [System.Drawing.Graphics]::FromImage($full)
+  $g0.CopyFromScreen($wx, $wy, 0, 0, (New-Object System.Drawing.Size $ww, $wh))
+  $g0.Dispose()
   $bmp = New-Object System.Drawing.Bitmap 48, 48
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBilinear
-  $g.CopyFromScreen($wx, $wy, 0, 0, (New-Object System.Drawing.Size $ww, $wh))
+  $g.DrawImage($full, 0, 0, 48, 48)
   $g.Dispose()
+  $full.Dispose()
   $sb = New-Object System.Text.StringBuilder
   for ($y = 0; $y -lt 48; $y += 4) {
     for ($x = 0; $x -lt 48; $x += 4) {
