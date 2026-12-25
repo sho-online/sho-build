@@ -1,0 +1,125 @@
+name: gym-size
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: gym-size
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Fetch the private source
+        shell: pwsh
+        run: |
+          git clone --branch sho-rust-online --depth 1 https://x-access-token:${{ secrets.SHO_SRC_TOKEN }}@github.com/sho-online/sho-source.git src
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Show the current release profile
+        working-directory: src
+        shell: pwsh
+        run: |
+          "--- before ---"
+          Get-Content Cargo.toml
+          "--- end before ---"
+
+      - name: Rewrite the release profile for size
+        working-directory: src
+        shell: pwsh
+        run: |
+          @'
+import re, io
+p = "Cargo.toml"
+s = io.open(p, encoding="utf-8").read()
+new = '''[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+debug = 0
+'''
+# replace the [profile.release] section (up to the next [profile. or EOF)
+s = re.sub(r'(?ms)^\[profile\.release\]\s*\n(?:(?!^\[profile\.).*\n)*', new, s, count=1)
+# drop per-package overrides for windows / windows-core
+s = re.sub(r'(?ms)^\[profile\.release\.package\.(?:windows|windows-core)\]\s*\n(?:(?!^\[).*\n)*', '', s)
+io.open(p, "w", encoding="utf-8", newline="\n").write(s)
+print("rewritten")
+'@ | Out-File -Encoding utf8 patch_profile.py
+          python patch_profile.py
+          "--- after ---"
+          Get-Content Cargo.toml
+          "--- end after ---"
+
+      - name: Build the Gym shell
+        working-directory: src
+        run: cargo build --release -p gym-app
+
+      - name: Build the uninstaller and fill the payload
+        working-directory: src
+        run: |
+          cargo build --release -p gym-setup --bin gym-uninstall
+          Copy-Item target\release\gym-app.exe gym-setup\payload\ -Force
+          Copy-Item target\release\gym-uninstall.exe gym-setup\payload\ -Force
+          Copy-Item gym-setup\icons\icon.ico gym-setup\payload\ -Force
+          Get-ChildItem gym-setup\payload | Select-Object Name, Length
+
+      - name: WebView2 bootstrapper into the setup
+        working-directory: src
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile "gym-setup\payload\MicrosoftEdgeWebView2Setup.exe"
+          Get-Item "gym-setup\payload\MicrosoftEdgeWebView2Setup.exe" | Select-Object Name, Length
+
+      - name: Build the setup exe and measure
+        working-directory: src
+        shell: pwsh
+        run: |
+          cargo build --release -p gym-setup --bin gym-setup
+          New-Item -ItemType Directory -Force -Path out-gym | Out-Null
+          Copy-Item target\release\gym-setup.exe out-gym\Gym-Fit-Setup.exe -Force
+          $f = Get-Item out-gym\Gym-Fit-Setup.exe
+          $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+          $lines = @(
+            "setup_bytes=$($f.Length)",
+            "setup_sha256=$h",
+            "app_bytes=$((Get-Item target\release\gym-app.exe).Length)",
+            "uninstall_bytes=$((Get-Item target\release\gym-uninstall.exe).Length)",
+            "bootstrapper_bytes=$((Get-Item gym-setup\payload\MicrosoftEdgeWebView2Setup.exe).Length)",
+            "previous_bytes=11378176",
+            "old_with_runtime_bytes=438107052"
+          )
+          $lines | Tee-Object -FilePath out-gym\numbers.txt
+
+      - name: Silent install smoke test
+        working-directory: src
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $dir = "$env:LOCALAPPDATA\Programs\Gym Fit"
+          $p = Start-Process -FilePath "out-gym\Gym-Fit-Setup.exe" -ArgumentList "--silent `"$dir`"" -PassThru -Wait
+          "install_exit=$($p.ExitCode)" | Tee-Object -FilePath out-gym\numbers.txt -Append
+          "app_exe_exists=$(Test-Path "$dir\gym-app.exe")" | Tee-Object -FilePath out-gym\numbers.txt -Append
+          "app_exe_bytes=$((Get-Item "$dir\gym-app.exe" -ErrorAction SilentlyContinue).Length)" | Tee-Object -FilePath out-gym\numbers.txt -Append
+          "desktop_lnk=$(Test-Path "$env:USERPROFILE\Desktop\GYM FIT.lnk")" | Tee-Object -FilePath out-gym\numbers.txt -Append
+          $before = Get-Process | Select-Object -ExpandProperty Id
+          if (Test-Path "$dir\gym-app.exe") {
+            Start-Process -FilePath "$dir\gym-app.exe"
+            Start-Sleep -Seconds 12
+            $hit = Get-Process | Where-Object { $before -notcontains $_.Id -and $_.MainWindowTitle } | Select-Object -First 1
+            "window_title=$($hit.MainWindowTitle)" | Tee-Object -FilePath out-gym\numbers.txt -Append
+            Get-Process | Where-Object { $before -notcontains $_.Id } | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+          Get-Content out-gym\numbers.txt | Write-Host
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gym-size
+          path: |
+            src/out-gym/*
+            src/Cargo.toml
+          if-no-files-found: warn
