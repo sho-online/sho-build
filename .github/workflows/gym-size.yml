@@ -29,26 +29,10 @@ jobs:
         working-directory: src
         shell: pwsh
         run: |
-          @'
-import re, io
-p = "Cargo.toml"
-s = io.open(p, encoding="utf-8").read()
-new = '''[profile.release]
-opt-level = "z"
-lto = "fat"
-codegen-units = 1
-strip = true
-panic = "abort"
-debug = 0
-'''
-# replace the [profile.release] section (up to the next [profile. or EOF)
-s = re.sub(r'(?ms)^\[profile\.release\]\s*\n(?:(?!^\[profile\.).*\n)*', new, s, count=1)
-# drop per-package overrides for windows / windows-core
-s = re.sub(r'(?ms)^\[profile\.release\.package\.(?:windows|windows-core)\]\s*\n(?:(?!^\[).*\n)*', '', s)
-io.open(p, "w", encoding="utf-8", newline="\n").write(s)
-print("rewritten")
-'@ | Out-File -Encoding utf8 patch_profile.py
-          python patch_profile.py
+          "--- before ---"
+          Get-Content Cargo.toml
+          "--- end before ---"
+          python "$env:GITHUB_WORKSPACE\.github\scripts\patch_profile.py" Cargo.toml
           "--- after ---"
           Get-Content Cargo.toml
           "--- end after ---"
